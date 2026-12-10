@@ -1,0 +1,150 @@
+LOXADA A.C.M. - BI DATABASE POPULATION REPORT
+Date: 2026-12-07
+
+SUMMARY
+The Supabase database was populated with synthetic BI/analytics data for
+descriptive, diagnostic, predictive, and prescriptive analysis. The data is
+kept in analytics-specific tables and is clearly classified as simulated.
+It does not create or alter real customer orders or charge payments.
+
+MIGRATIONS APPLIED
+- supabase/migrations/20261207130000_bi_analytics_seed.sql
+  Creates the analytics schema, seeds dimensions and operational facts, and
+  adds OLAP and reporting views.
+- supabase/migrations/20261207150000_analytics_inventory_scenarios.sql
+  Adds clearly labeled inventory scenarios and updates the analytics snapshot
+  to make stockout, reorder, healthy, and excess-stock analysis demonstrable.
+
+DATA POPULATED
+- Calendar dimension: 1,462 dates, 2023-11-30 through 2027-11-30.
+- Historical sales: 58,020 simulated sales facts, 2023-12-01 through
+  2026-11-30 (three years).
+- Supplier dimension: 5 sample suppliers.
+- Warehouse dimension: 3 sample Philippine warehouses.
+- Supplier purchase orders: 540 orders and 16,200 order lines.
+- Returns/refunds: 1,568 simulated returns.
+- Inventory: 450 product-variant/warehouse balances. Movements include opening
+  stock, purchase receipts, sales, returns, and 450 scenario adjustments.
+- Operating expenses: 540 simulated expense entries.
+- Forecasts: 5,400 projected monthly product-variant/warehouse rows covering
+  2026-12 through 2027-11.
+- Sales targets: 0 rows; left empty because targets are not finalized.
+
+ANALYTICS AND SECURITY
+Financial measures use PHP-denominated columns. Historical sales are separate
+from projections; sales facts are labeled "simulated" and forecast rows are
+labeled "projected". No simulated sales were inserted into the storefront
+orders table.
+
+Added views:
+- analytics_v_sales_daily
+- analytics_v_sales_monthly
+- analytics_v_sales_category_pivot
+- analytics_v_profit_daily
+- analytics_v_restock_recommendations
+- analytics_v_inventory_health
+
+The views support time, category, product, variant, supplier, warehouse, and
+channel analysis, including roll-ups, slices, and category pivots. Analytics
+tables have row-level security; read access is limited to admin/manager
+profiles through the existing public.is_admin() helper.
+
+VERIFICATION
+Supabase SQL Editor queries confirmed:
+- 58,020 simulated sales facts; historical dates match the intended three-year
+  range.
+- 5,400 forecast rows; forecasts span 2026-12-01 to 2027-11-01.
+- 0 sales-target rows.
+- 16,200 purchase-order lines, 450 inventory balances, and 540 expense rows.
+- Inventory health distribution across 450 product-variant/warehouse rows:
+  45 stockout, 45 reorder, 347 healthy, and 13 excess.
+- 457 recommended units for reorder rows and 612 recommended units for
+  stockout rows.
+- 1,103 days represented in the daily profit view.
+
+LIMITATION
+The database schema and views are populated, but they are not yet displayed in
+a dedicated analytics section of the admin dashboard.
+
+ACCOUNTING LOGIC EXTENSION - DEPLOYED AND VERIFIED
+The Supabase SQL Editor rejected the original single-script form because the
+query exceeded its size limit; it did not execute. The work is now divided into
+nine smaller, ordered transactions:
+- 20261207220000_accounting_foundation.sql
+- 20261207220500_accounting_procurement_documents.sql
+- 20261207221000_accounting_journal_headers.sql
+- 20261207221500_accounting_core_postings.sql
+- 20261207222000_accounting_expense_return_adjustments.sql
+- 20261207222500_accounting_views_security.sql
+- 20261207223000_accounting_reconcile_revenue.sql
+- 20261207223500_accounting_reconcile_operations.sql
+- 20261207224000_accounting_reconcile_inventory.sql
+
+For a fresh deployment, run these migrations in timestamp order. Each file has
+its own transaction. If a stage fails, stop and inspect the error before
+continuing; previously successful stages are committed and must not be blindly
+rerun.
+
+The migration expands the simulated chart of accounts from a procurement-only
+five-account set to 19 accounts for a basic management ledger:
+- Assets: simulated cash, merchandise inventory, and separate receivable/
+  settlement-clearing accounts for web, marketplace, and social sales.
+- Liabilities: accounts payable and goods received not invoiced (GRNI).
+- Equity: simulated opening balance equity.
+- Revenue/contra-revenue: product sales, discounts, returns/allowances, and
+  inventory adjustment gains.
+- Expenses: cost of goods sold, five operating expense categories, and
+  inventory adjustment losses.
+
+It records double-entry journal activity for the available simulated data.
+Goods receipts debit inventory and credit GRNI; matched invoices debit GRNI
+and credit accounts payable; simulated settlements debit accounts payable and
+credit cash. Daily sales batches debit the channel receivable for net sales,
+debit discounts, and credit gross sales revenue; they also debit cost of goods
+sold and credit inventory. Separate settlement records and journal entries
+clear each channel receivable into cash one day after the sale.
+Refunds debit returns/allowances and credit cash; restockable returns also
+restore inventory and reverse cost of goods sold. Operating expenses debit
+their category account and credit cash. Scenario stock adjustments post to
+inventory with an offset to adjustment gain or loss.
+
+Procurement decisions retain the stock-on-hand, open-purchase, trailing
+90-day-sales, lead-time, safety-stock, reorder-point, and assortment rationale.
+Supplier invoices and simulated payment references link to received purchase
+orders. Receipt valuation uses received quantity times acquisition cost.
+Opening inventory is funded by opening equity; opening cash is calculated to
+cover the largest cumulative cash deficit after the one-day sales settlements.
+
+Accounting assumptions and scope:
+- Web, marketplace, and social sales all use a one-day synthetic settlement
+  delay, as selected for this demonstration; this is not a claim about actual
+  platform payout terms.
+- Synthetic operating expenses and customer refunds are assumed paid on their
+  recorded dates; supplier invoices are settled 30 days after invoice date.
+- The source data has no tax amounts, so the ledger does not model sales tax.
+- This is a simulated management-reporting ledger, not audited/statutory books
+  or a representation of real bank or supplier transactions.
+
+Validation in the migration aborts the transaction if a journal is unbalanced
+or missing lines, if the trial balance does not balance, if sales/expense/
+refund postings fail to reconcile to their source facts, or if received
+purchase orders, supplier invoices, and simulated payments do not match.
+
+Hosted deployment and verification:
+- All nine staged transactions completed successfully in Supabase.
+- The hosted run exposed two SQL errors in the journal-header transaction;
+  that transaction rolled back, the migration was corrected locally, and the
+  corrected transaction completed successfully before later stages were run.
+- Counts: 19 chart accounts, 16,200 procurement decisions, 540 supplier
+  invoices, 540 supplier payments, 3,288 sales settlements, 10,755 journal
+  entries, and 33,726 journal lines.
+- Journal balance check: 0 unbalanced entries.
+- Procurement receipt/invoice/payment reconciliation: 0 failures.
+- Trial balance debits and credits both total PHP 1,386,029,526.17.
+- Row-level security is enabled on all seven accounting tables, with manager
+  read policies applied by the security stage.
+- The revenue, operations, and inventory source-reconciliation transactions
+  all completed successfully.
+
+The staged accounting migrations are now applied to hosted Supabase. The
+ledger remains simulated management reporting, not audited/statutory books.

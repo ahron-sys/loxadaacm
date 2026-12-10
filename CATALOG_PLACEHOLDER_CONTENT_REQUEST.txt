@@ -1,0 +1,202 @@
+LOXADA A.C.M. - CATALOG PLACEHOLDER CONTENT REQUEST
+===================================================
+
+Purpose
+-------
+This file is the content handoff for the 79 catalog placeholders (IDs 25-103).
+Each row identifies the placeholder's category and collection destination. Use
+the field checklist below to supply complete, verified product content similar
+to the existing detailed products.
+
+The placeholders remain non-purchasable until real product information is
+provided and approved. Their current price and stock are zero; do not treat
+placeholder values or the shared placeholder image as final product data.
+
+WHERE EACH ITEM BELONGS
+-----------------------
+Primary destinations are BOTH:
+  1. The listed storefront category (for example, Shop > Hoodies).
+  2. The listed collection/series page (for example, Shop > NIGHT TRANSIT).
+
+The storefront may also surface catalog items in home/series previews, search,
+the mega menu, and wishlists. The admin dashboard reports placeholder totals.
+The collection name below is the exact series assigned to the item's slot.
+
+PLACEHOLDER INVENTORY
+---------------------
+ID  | Placeholder title                 | Category       | Collection
+----+-----------------------------------+----------------+----------------------
+25  | Hoodies - Product slot 01         | Hoodies        | NIGHT TRANSIT
+26  | T-Shirts - Product slot 01        | T-Shirts       | NIGHT TRANSIT
+27  | Jackets - Product slot 01         | Jackets        | NIGHT TRANSIT
+28  | Knitwear - Product slot 01        | Knitwear       | NIGHT TRANSIT
+29  | Bottoms - Product slot 01         | Bottoms        | NIGHT TRANSIT
+30  | Accessories - Product slot 01     | Accessories    | NIGHT TRANSIT
+31  | Figurines - Product slot 01       | Figurines      | NIGHT TRANSIT
+32  | Collectibles - Product slot 01    | Collectibles   | NIGHT TRANSIT
+33  | Home & Print - Product slot 01    | Home & Print   | NIGHT TRANSIT
+34  | Hoodies - Product slot 02         | Hoodies        | NIGHT TRANSIT
+35  | T-Shirts - Product slot 02        | T-Shirts       | SIGNAL / STATIC
+36  | Jackets - Product slot 02         | Jackets        | SIGNAL / STATIC
+37  | Knitwear - Product slot 02        | Knitwear       | SIGNAL / STATIC
+38  | Bottoms - Product slot 02         | Bottoms        | SIGNAL / STATIC
+39  | Accessories - Product slot 02     | Accessories    | SIGNAL / STATIC
+40  | Figurines - Product slot 02       | Figurines      | SIGNAL / STATIC
+41  | Collectibles - Product slot 02    | Collectibles   | SIGNAL / STATIC
+42  | Home & Print - Product slot 02    | Home & Print   | SIGNAL / STATIC
+43  | Hoodies - Product slot 03         | Hoodies        | SIGNAL / STATIC
+44  | T-Shirts - Product slot 03        | T-Shirts       | SIGNAL / STATIC
+45  | Jackets - Product slot 03         | Jackets        | CONCRETE BLOOM
+46  | Knitwear - Product slot 03        | Knitwear       | CONCRETE BLOOM
+47  | Bottoms - Product slot 03         | Bottoms        | CONCRETE BLOOM
+48  | Accessories - Product slot 03     | Accessories    | CONCRETE BLOOM
+49  | Figurines - Product slot 03       | Figurines      | CONCRETE BLOOM
+50  | Collectibles - Product slot 03    | Collectibles   | CONCRETE BLOOM
+51  | Home & Print - Product slot 03    | Home & Print   | CONCRETE BLOOM
+52  | Hoodies - Product slot 04         | Hoodies        | CONCRETE BLOOM
+53  | T-Shirts - Product slot 04        | T-Shirts       | CONCRETE BLOOM
+54  | Jackets - Product slot 04         | Jackets        | CONCRETE BLOOM
+55  | Knitwear - Product slot 04        | Knitwear       | AFTERIMAGE ARCHIVE
+56  | Bottoms - Product slot 04         | Bottoms        | AFTERIMAGE ARCHIVE
+57  | Accessories - Product slot 04     | Accessories    | AFTERIMAGE ARCHIVE
+58  | Figurines - Product slot 04       | Figurines      | AFTERIMAGE ARCHIVE
+59  | Collectibles - Product slot 04    | Collectibles   | AFTERIMAGE ARCHIVE
+60  | Home & Print - Product slot 04    | Home & Print   | AFTERIMAGE ARCHIVE
+61  | Hoodies - Product slot 05         | Hoodies        | AFTERIMAGE ARCHIVE
+62  | T-Shirts - Product slot 05        | T-Shirts       | AFTERIMAGE ARCHIVE
+63  | Jackets - Product slot 05         | Jackets        | AFTERIMAGE ARCHIVE
+64  | Knitwear - Product slot 05        | Knitwear       | AFTERIMAGE ARCHIVE
+65  | Bottoms - Product slot 05         | Bottoms        | QUIET FREQUENCY
+66  | Accessories - Product slot 05     | Accessories    | QUIET FREQUENCY
+67  | Figurines - Product slot 05       | Figurines      | QUIET FREQUENCY
+68  | Collectibles - Product slot 05    | Collectibles   | QUIET FREQUENCY
+69  | Home & Print - Product slot 05    | Home & Print   | QUIET FREQUENCY
+70  | Hoodies - Product slot 06         | Hoodies        | QUIET FREQUENCY
+71  | T-Shirts - Product slot 06        | T-Shirts       | QUIET FREQUENCY
+72  | Jackets - Product slot 06         | Jackets        | QUIET FREQUENCY
+73  | Knitwear - Product slot 06        | Knitwear       | QUIET FREQUENCY
+74  | Bottoms - Product slot 06         | Bottoms        | QUIET FREQUENCY
+75  | Accessories - Product slot 06     | Accessories    | BLACKLINE UTILITY
+76  | Figurines - Product slot 06       | Figurines      | BLACKLINE UTILITY
+77  | Collectibles - Product slot 06    | Collectibles   | BLACKLINE UTILITY
+78  | Home & Print - Product slot 06    | Home & Print   | BLACKLINE UTILITY
+79  | Hoodies - Product slot 07         | Hoodies        | BLACKLINE UTILITY
+80  | T-Shirts - Product slot 07        | T-Shirts       | BLACKLINE UTILITY
+81  | Jackets - Product slot 07         | Jackets        | BLACKLINE UTILITY
+82  | Knitwear - Product slot 07        | Knitwear       | BLACKLINE UTILITY
+83  | Bottoms - Product slot 07         | Bottoms        | BLACKLINE UTILITY
+84  | Accessories - Product slot 07     | Accessories    | BLACKLINE UTILITY
+85  | Figurines - Product slot 07       | Figurines      | MEMORY MARKET
+86  | Collectibles - Product slot 07    | Collectibles   | MEMORY MARKET
+87  | Home & Print - Product slot 07    | Home & Print   | MEMORY MARKET
+88  | Hoodies - Product slot 08         | Hoodies        | MEMORY MARKET
+89  | Jackets - Product slot 08         | Jackets        | MEMORY MARKET
+90  | Knitwear - Product slot 08        | Knitwear       | MEMORY MARKET
+91  | Bottoms - Product slot 08         | Bottoms        | MEMORY MARKET
+92  | Accessories - Product slot 08     | Accessories    | MEMORY MARKET
+93  | Figurines - Product slot 08       | Figurines      | MEMORY MARKET
+94  | Collectibles - Product slot 08    | Collectibles   | MEMORY MARKET
+95  | Home & Print - Product slot 08    | Home & Print   | LOXADA CORE
+96  | Knitwear - Product slot 09        | Knitwear       | LOXADA CORE
+97  | Bottoms - Product slot 09         | Bottoms        | LOXADA CORE
+98  | Accessories - Product slot 09     | Accessories    | LOXADA CORE
+99  | Figurines - Product slot 09       | Figurines      | LOXADA CORE
+100 | Collectibles - Product slot 09    | Collectibles   | LOXADA CORE
+101 | Home & Print - Product slot 09    | Home & Print   | LOXADA CORE
+102 | Knitwear - Product slot 10        | Knitwear       | LOXADA CORE
+103 | Home & Print - Product slot 10    | Home & Print   | LOXADA CORE
+
+CATEGORY TOTALS
+---------------
+Hoodies: 8       T-Shirts: 7       Jackets: 8       Knitwear: 10
+Bottoms: 9       Accessories: 9    Figurines: 9     Collectibles: 9
+Home & Print: 10
+Total placeholders: 79
+
+DETAILS NEEDED FOR EVERY PRODUCT
+-------------------------------
+Supply and approve the following for each ID:
+
+[ ] Final product name and unique product slug.
+[ ] Final category and collection confirmation (use the assignments above
+    unless a deliberate merchandising change is requested).
+[ ] Product description for the listing and product-detail page.
+[ ] Product detail bullets / notable features.
+[ ] Final selling price and currency.
+[ ] Final product imagery: primary image plus any gallery/detail/lifestyle
+    images; confirm image rights and that each image depicts the product.
+[ ] Product tag or badge, if applicable (for example, a confirmed limited run).
+[ ] Materials and composition, with exact percentages where relevant.
+[ ] Production method/construction and verified country/region of origin.
+[ ] Net product weight; shipping/package weight and dimensions if available.
+[ ] Artwork/graphic/design description and any required licensing approval.
+[ ] Care, cleaning, storage, or handling instructions.
+[ ] Confirmed inventory by purchasable option/variant; keep zero until stock
+    is verified and ready to sell.
+[ ] Intended audience, if relevant.
+[ ] Final color/finish names and any alternate color images.
+[ ] Any compliance, safety, age, or use notices that apply.
+
+APPAREL DETAILS (HOODIES, T-SHIRTS, JACKETS, KNITWEAR, BOTTOMS)
+-------------------------------------------------------------
+For each apparel placeholder, also provide:
+
+[ ] Confirmed size range and stock quantity per size (the current slots offer
+    XS, S, M, L, XL; change only to the actual range).
+[ ] Garment-specific fit (for example, relaxed, oversized, or regular) and
+    accurate garment measurements / size chart.
+[ ] Model information and worn size for photography, if a model is shown.
+[ ] Fabric, lining, trims, closures, print/embroidery technique, and production
+    details where relevant.
+[ ] Available colors; confirm which option combinations are actually produced.
+
+MERCHANDISE DETAILS (ACCESSORIES, FIGURINES, COLLECTIBLES, HOME & PRINT)
+-----------------------------------------------------------------------
+For each merchandise placeholder, also provide:
+
+[ ] Confirmed option/edition/format names. Current defaults are One Size for
+    Accessories and Home & Print; Standard/Deluxe for Figurines and
+    Collectibles. These are placeholders, not approved variations.
+[ ] Dimensions, scale/capacity, components, and package contents.
+[ ] Finish/color/material variants and the stock count for each purchasable
+    combination.
+[ ] For printed goods: format, paper/substrate, size, printing process, and
+    whether framing is included.
+[ ] For figures/collectibles: scale, assembly requirements, age guidance, and
+    any safety notices.
+[ ] For accessories: fit/capacity/compatibility details and use/care notes.
+
+CONTENT / DATA ENTRY TEMPLATE (COPY ONCE PER PRODUCT ID)
+-------------------------------------------------------
+ID:
+Final product name:
+Slug:
+Category:
+Collection:
+Description:
+Details / feature bullets:
+Price and currency:
+Product tag/badge:
+Image URLs or approved image files (primary + gallery):
+Materials / composition:
+Production method:
+Origin:
+Product weight:
+Dimensions / package contents:
+Artwork / design:
+Care / handling:
+Audience:
+Fit / size chart (apparel):
+Model info (if applicable):
+Options / colors / finishes:
+Stock quantity by variant:
+Licensing / safety / compliance notes:
+Owner approval:
+
+IMPORT / RELEASE NOTES
+----------------------
+The matching storefront product IDs are 25-103; database slugs currently use
+"catalog-slot-<ID>". Keep each ID stable when supplying final data so local
+catalog records, Supabase rows, variants, and links can be reconciled.
+Do not set a positive price, non-placeholder tag, or positive inventory until
+the owner confirms the product is real, purchasable, and ready for sale.
