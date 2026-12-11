@@ -1,14 +1,20 @@
-import { createContext, useContext, useState, type ReactNode } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react"
 import { readStorage, writeStorage } from "../utils/storage"
 
 export type Currency = "PHP" | "USD" | "JPY" | "EUR" | "GBP"
 
 const RATES: Record<Currency, number> = {
-  PHP: 58,
-  USD: 1,
-  JPY: 148,
-  EUR: 0.92,
-  GBP: 0.79,
+  PHP: 1,
+  USD: 1 / 58,
+  JPY: 148 / 58,
+  EUR: 0.92 / 58,
+  GBP: 0.79 / 58,
 }
 const SYMBOLS: Record<Currency, string> = {
   PHP: "₱",
@@ -18,8 +24,8 @@ const SYMBOLS: Record<Currency, string> = {
   GBP: "£",
 }
 
-export function formatCurrencyAmount(usd: number, currency: Currency): string {
-  const value = usd * RATES[currency]
+export function formatCurrencyAmount(php: number, currency: Currency): string {
+  const value = php * RATES[currency]
   if (currency === "JPY" || currency === "PHP") {
     return `${SYMBOLS[currency]}${Math.round(value).toLocaleString("en-PH")}`
   }
@@ -43,12 +49,12 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
       : "PHP"
   })
 
-  const setCurrency = (c: Currency) => {
+  const setCurrency = useCallback((c: Currency) => {
     setCurrencyState(c)
     writeStorage("kw_currency", c)
-  }
+  }, [])
 
-  const format = (usd: number) => formatCurrencyAmount(usd, currency)
+  const format = (php: number) => formatCurrencyAmount(php, currency)
 
   return (
     <CurrencyContext.Provider

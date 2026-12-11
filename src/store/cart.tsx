@@ -82,7 +82,13 @@ type CartAction =
       size: Size
       color: string
     }
-  | { type: "SET_QTY"; id: number; size: Size; color: string; qty: number }
+  | {
+      type: "SET_QTY"
+      id: number
+      size: Size
+      color: string
+      qty: number
+    }
   | { type: "CLEAR" }
   | { type: "OPEN" }
   | { type: "CLOSE" }
@@ -196,6 +202,13 @@ const CartContext = createContext<CartContextValue | null>(null)
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(cartReducer, undefined, loadCart)
+
+  useEffect(() => {
+    const reset = () => dispatch({ type: "CLEAR" })
+    window.addEventListener("loxada:customer-session-reset", reset)
+    return () =>
+      window.removeEventListener("loxada:customer-session-reset", reset)
+  }, [])
 
   useEffect(() => {
     const persisted: PersistedCartItem[] = state.items.map((item) => ({

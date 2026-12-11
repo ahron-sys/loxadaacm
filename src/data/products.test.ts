@@ -43,7 +43,7 @@ describe("anime merchandise catalog", () => {
           product.description.length > 0 &&
           product.details.length >= 4 &&
           product.materials.length > 0 &&
-          product.images.length === 3 &&
+          product.images.length === 1 &&
           product.price > 0 &&
           !product.isPlaceholder,
       ),
@@ -68,18 +68,34 @@ describe("anime merchandise catalog", () => {
       PRODUCTS.find((product) => product.category === "Figurines")?.description,
     ).toContain("display base")
     expect(PRODUCTS[0].details).toContain(
-      "LOXADA A.C.M. concept listing; not official or licensed franchise merchandise. Final production and licensing are subject to confirmation.",
+      "LOXADA A.C.M. fan-inspired merchandise. Franchise trademarks and copyrights remain with their respective owners.",
     )
   })
 
-  it("uses sourced external images and linked franchise references", () => {
+  it("prices every product within the storefront range", () => {
+    expect(PRODUCTS).toHaveLength(50)
     expect(
-      PRODUCTS.every((product) =>
-        product.images.every((url) =>
-          url.startsWith("https://images.unsplash.com/"),
-        ),
+      PRODUCTS.every(
+        (product) => product.price >= 599 && product.price <= 5999,
       ),
     ).toBe(true)
+    expect(
+      PRODUCTS.filter((product) => product.category === "T-Shirts").every(
+        (product) => product.price === 599,
+      ),
+    ).toBe(true)
+  })
+
+  it("uses distinct local product images and linked franchise references", () => {
+    expect(
+      PRODUCTS.every(
+        (product) =>
+          product.images.length === 1 &&
+          product.images[0].includes("product-images/"),
+      ),
+    ).toBe(true)
+
+    expect(new Set(PRODUCTS.map((product) => product.images[0])).size).toBe(50)
 
     expect(
       SERIES_LIST.every((series) => series.officialUrl.startsWith("https://")),

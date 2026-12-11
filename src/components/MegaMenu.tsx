@@ -144,7 +144,7 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
                 FREE SHIPPING
               </p>
               <p className="font-display font-bold uppercase text-sm leading-tight">
-                On orders over {format(54)}
+                On orders over {format(3000)}
               </p>
             </div>
           </div>

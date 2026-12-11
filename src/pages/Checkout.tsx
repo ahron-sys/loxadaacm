@@ -74,6 +74,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 interface PendingOrderResult {
+  orderId: string
   orderNumber: string
   paymentReference: string
   shippingCost: number
@@ -89,6 +90,7 @@ function readPendingOrder(value: unknown): PendingOrderResult {
   const shippingCost = Number(row.shipping_cost)
   const total = Number(row.total)
   if (
+    typeof row.order_id !== "string" ||
     typeof row.order_number !== "string" ||
     typeof row.payment_reference !== "string" ||
     !Number.isFinite(shippingCost) ||
@@ -98,6 +100,7 @@ function readPendingOrder(value: unknown): PendingOrderResult {
   }
 
   return {
+    orderId: row.order_id,
     orderNumber: row.order_number,
     paymentReference: row.payment_reference,
     shippingCost,
@@ -209,6 +212,7 @@ export default function Checkout() {
   const [processingOrder, setProcessingOrder] = useState(false)
   const [orderError, setOrderError] = useState("")
   const [confirmedOrder, setConfirmedOrder] = useState<{
+    orderId: string
     orderNumber: string
     paymentReference: string
     total: number
@@ -218,8 +222,8 @@ export default function Checkout() {
   const bundle = getBundleDiscount(items)
   const discount = bundle?.amount ?? 0
 
-  const standardShipping = subtotal > 54 ? 0 : 8
-  const shippingCost = deliveryMethod === "express" ? 16 : standardShipping
+  const standardShipping = subtotal > 3000 ? 0 : 150
+  const shippingCost = deliveryMethod === "express" ? 300 : standardShipping
   const total = subtotal - discount + shippingCost
   const deliveryEstimate =
     deliveryMethod === "express" ? "2–4 business days" : "4–7 business days"
@@ -477,7 +481,7 @@ export default function Checkout() {
                 </div>
                 {shippingCost > 0 && (
                   <p className="font-mono text-xs text-gray-400">
-                    Add {format(54 - subtotal)} more for free shipping
+                    Add {format(3000 - subtotal)} more for free shipping
                   </p>
                 )}
               </div>
@@ -808,6 +812,15 @@ export default function Checkout() {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-8 py-10">
         <StepIndicator current="payment" />
+        <button
+          type="button"
+          onClick={() => setStep("shipping")}
+          className="mb-6 inline-flex items-center gap-2 border border-[#d0cfc8] px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-gray-600 transition-colors hover:border-black hover:bg-black hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+          aria-label="Back to shipping details"
+        >
+          <span aria-hidden="true">←</span>
+          Back to shipping
+        </button>
         <h1 className="font-display font-black uppercase text-4xl mb-2">
           Payment
         </h1>
@@ -1187,8 +1200,14 @@ export default function Checkout() {
       </div>
       <div className="flex gap-3 justify-center flex-wrap">
         <Link
-          to="/"
+          to={`/account/orders/${confirmedOrder?.orderId}`}
           className="bg-black text-white font-display font-bold uppercase text-xs tracking-widest px-8 py-4 hover:bg-gray-900 transition-colors"
+        >
+          View receipt
+        </Link>
+        <Link
+          to="/"
+          className="border border-black font-display font-bold uppercase text-xs tracking-widest px-8 py-4 hover:bg-black hover:text-white transition-colors"
         >
           Back to Home
         </Link>

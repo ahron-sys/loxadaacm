@@ -12,7 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && vitest run && vite build"
+    "check": "tsc --noEmit && vitest run && vite build",
+    "seed:buyers": "node scripts/seed-buyer-history.mjs",
+    "seed:buyers:dry-run": "node scripts/seed-buyer-history.mjs --dry-run"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

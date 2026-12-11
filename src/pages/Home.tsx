@@ -58,7 +58,7 @@ function ProductCard({ product }: { product: typeof PRODUCTS[number] }) {
           <div className="anime-product-image">
             <ImageWithFallback
               src={product.images[0]}
-              alt={`${product.name} concept preview`}
+              alt={product.name}
               loading="lazy"
               decoding="async"
               className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -150,8 +150,7 @@ export default function Home() {
             </h1>
             <p className="mt-7 max-w-lg text-base leading-7 text-white/65 sm:text-lg">
               A fresh archive of anime-inspired apparel, collectibles, and art.
-              Ten iconic worlds. Fifty original concept pieces. Pick your side
-              quest.
+              Ten iconic worlds. Fifty original pieces. Pick your side quest.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
@@ -296,7 +295,7 @@ export default function Home() {
             </h2>
             <p className="mt-4 max-w-xl text-sm leading-6 text-white/60">
               Explore every drop across apparel, figures, pins, and prints. Five
-              original concept listings for each series.
+              original listings for each series.
             </p>
           </div>
           <Link
@@ -332,8 +331,8 @@ export default function Home() {
           >
             Unsplash License
           </a>
-          . Product artwork and listing details are concept previews, not
-          official licensed merchandise.
+          . Product artwork and listing details are fan-inspired and are not
+          official franchise merchandise.
         </p>
       </section>
     </main>

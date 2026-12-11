@@ -34,6 +34,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
   const [ids, setIds] = useState<Set<number>>(() => new Set(load()))
 
   useEffect(() => {
+    const reset = () => setIds(new Set())
+    window.addEventListener("loxada:customer-session-reset", reset)
+    return () =>
+      window.removeEventListener("loxada:customer-session-reset", reset)
+  }, [])
+
+  useEffect(() => {
     writeJson("kw_wishlist", [...ids])
   }, [ids])
 

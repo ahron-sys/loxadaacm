@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { type AuthMode, useCustomerAuth } from "../store/customerAuth"
+import PasswordInput from "./PasswordInput"
+import PasswordResetForm from "./PasswordResetForm"
 
 export default function CustomerAuthModal({
   initialMode,
@@ -14,7 +16,7 @@ export default function CustomerAuthModal({
   const [password, setPassword] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState("")
-  const [notice, setNotice] = useState("")
+  const [resettingPassword, setResettingPassword] = useState(false)
   const dialogRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -54,16 +56,10 @@ export default function CustomerAuthModal({
     event.preventDefault()
     setSubmitting(true)
     setSubmitError("")
-    setNotice("")
 
     try {
       if (mode === "register") {
-        const signedIn = await signUp(name, email, password)
-        if (!signedIn) {
-          setNotice(
-            "Account created. Check your email to confirm your address, then sign in.",
-          )
-        }
+        await signUp(name, email, password)
       } else {
         await signIn(email, password)
       }
@@ -117,127 +113,165 @@ export default function CustomerAuthModal({
               id="customer-auth-title"
               className="font-display text-5xl font-black uppercase leading-none"
             >
-              {mode === "signin" ? "Welcome back." : "Join the club."}
+              {resettingPassword
+                ? "Reset password."
+                : mode === "signin"
+                  ? "Welcome back."
+                  : "Join the club."}
             </h2>
             <p className="mt-3 text-sm leading-6 text-site-muted">
-              {mode === "signin"
-                ? "Sign in to continue your order and keep your details together."
-                : "Create an account to check out faster and follow every order."}
+              {resettingPassword
+                ? "We’ll email you a secure link to choose a new password."
+                : mode === "signin"
+                  ? "Sign in to continue your order and keep your details together."
+                  : "Create an account to check out faster and follow every order."}
             </p>
           </div>
 
-          <div className="mt-7 grid grid-cols-2 border border-site-border">
-            {(["signin", "register"] as AuthMode[]).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  setMode(tab)
-                  setSubmitError("")
-                  setNotice("")
-                }}
-                className={`py-3 font-display text-xs font-bold uppercase tracking-[0.16em] transition-colors ${
-                  mode === tab
-                    ? "bg-site-fg text-site-bg"
-                    : "text-site-muted hover:text-site-fg"
-                }`}
-              >
-                {tab === "signin" ? "Sign in" : "Register"}
-              </button>
-            ))}
-          </div>
+          {!resettingPassword && (
+            <div
+              role="tablist"
+              aria-label="Customer authentication"
+              className="mt-7 grid grid-cols-2 border border-site-border"
+            >
+              {(["signin", "register"] as AuthMode[]).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === tab}
+                  onClick={() => {
+                    setMode(tab)
+                    setSubmitError("")
+                  }}
+                  className={`interactive-highlight py-3 font-display text-xs font-bold uppercase tracking-[0.16em] transition-colors ${
+                    mode === tab
+                      ? "bg-site-fg text-site-bg"
+                      : "text-site-muted hover:text-site-fg"
+                  }`}
+                >
+                  {tab === "signin" ? "Sign in" : "Register"}
+                </button>
+              ))}
+            </div>
+          )}
 
-          <form
-            key={mode}
-            className="auth-form-in mt-6 space-y-4"
-            onSubmit={submit}
-          >
-            {mode === "register" && (
+          {resettingPassword ? (
+            <div className="mt-6">
+              <PasswordResetForm
+                initialEmail={email}
+                onBack={() => setResettingPassword(false)}
+              />
+            </div>
+          ) : (
+            <form
+              key={mode}
+              className="auth-form-in mt-6 space-y-4"
+              onSubmit={submit}
+            >
+              {mode === "register" && (
+                <label className="auth-field-in block">
+                  <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-widest text-site-muted">
+                    Full name
+                  </span>
+                  <input
+                    required
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    autoComplete="name"
+                    className="w-full border border-site-border bg-transparent px-4 py-3.5 font-mono text-sm outline-none transition-colors focus:border-site-fg focus-visible:ring-1 focus-visible:ring-site-fg"
+                    placeholder="Your name"
+                  />
+                </label>
+              )}
               <label className="auth-field-in block">
                 <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-widest text-site-muted">
-                  Full name
+                  Email address
                 </span>
                 <input
                   required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  autoComplete="name"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="email"
                   className="w-full border border-site-border bg-transparent px-4 py-3.5 font-mono text-sm outline-none transition-colors focus:border-site-fg"
-                  placeholder="Your name"
+                  placeholder="you@example.com"
                 />
               </label>
-            )}
-            <label className="auth-field-in block">
-              <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-widest text-site-muted">
-                Email address
-              </span>
-              <input
-                required
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="email"
-                className="w-full border border-site-border bg-transparent px-4 py-3.5 font-mono text-sm outline-none transition-colors focus:border-site-fg"
-                placeholder="you@example.com"
-              />
-            </label>
-            <label className="auth-field-in block">
-              <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-widest text-site-muted">
-                Password
-              </span>
-              <input
-                required
-                type="password"
-                minLength={6}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete={
-                  mode === "signin" ? "current-password" : "new-password"
-                }
-                className="w-full border border-site-border bg-transparent px-4 py-3.5 font-mono text-sm outline-none transition-colors focus:border-site-fg"
-                placeholder="6 characters minimum"
-              />
-            </label>
-
-            {mode === "register" && (
-              <div
-                className="auth-field-in flex items-center gap-1"
-                aria-label="Password strength"
-              >
-                {[6, 9, 12].map((length) => (
-                  <span
-                    key={length}
-                    className={`h-1 flex-1 transition-colors duration-300 ${
-                      password.length >= length
-                        ? "bg-site-fg"
-                        : "bg-site-border"
-                    }`}
-                  />
-                ))}
-                <span className="ml-2 font-mono text-[0.6rem] uppercase text-site-muted">
-                  {password.length >= 12
-                    ? "Strong"
-                    : password.length >= 9
-                      ? "Good"
-                      : "6+ chars"}
-                </span>
+              <div className="auth-field-in">
+                <label
+                  htmlFor="customer-auth-password"
+                  className="mb-2 block font-mono text-[0.65rem] uppercase tracking-widest text-site-muted"
+                >
+                  Password
+                </label>
+                <PasswordInput
+                  id="customer-auth-password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={
+                    mode === "signin" ? "current-password" : "new-password"
+                  }
+                  className="w-full border border-site-border bg-transparent px-4 py-3.5 font-mono text-sm outline-none transition-colors focus:border-site-fg focus-visible:ring-1 focus-visible:ring-site-fg"
+                  placeholder="6 characters minimum"
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={submitting || authLoading}
-              className="auth-field-in btn-primary mt-2 w-full bg-site-fg py-4 font-display text-sm font-bold uppercase tracking-[0.18em] text-site-bg disabled:cursor-wait disabled:opacity-60"
-            >
-              {submitting || authLoading
-                ? "Please wait…"
-                : mode === "signin"
-                  ? "Sign in & continue →"
-                  : "Create account & continue →"}
-            </button>
-          </form>
+              {mode === "signin" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResettingPassword(true)
+                    setSubmitError("")
+                  }}
+                  className="font-mono text-[0.65rem] text-site-muted underline underline-offset-4 transition-colors hover:text-site-fg"
+                >
+                  Forgot password?
+                </button>
+              )}
 
-          {(submitError || authError) && (
+              {mode === "register" && (
+                <div
+                  className="auth-field-in flex items-center gap-1"
+                  aria-label="Password strength"
+                >
+                  {[6, 9, 12].map((length) => (
+                    <span
+                      key={length}
+                      className={`h-1 flex-1 transition-colors duration-300 ${
+                        password.length >= length
+                          ? "bg-site-fg"
+                          : "bg-site-border"
+                      }`}
+                    />
+                  ))}
+                  <span className="ml-2 font-mono text-[0.6rem] uppercase text-site-muted">
+                    {password.length >= 12
+                      ? "Strong"
+                      : password.length >= 9
+                        ? "Good"
+                        : "6+ chars"}
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting || authLoading}
+                className="auth-field-in btn-primary mt-2 w-full bg-site-fg py-4 font-display text-sm font-bold uppercase tracking-[0.18em] text-site-bg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-site-fg disabled:cursor-wait disabled:opacity-60"
+              >
+                {submitting || authLoading
+                  ? "Please wait…"
+                  : mode === "signin"
+                    ? "Sign in & continue →"
+                    : "Create account & continue →"}
+              </button>
+            </form>
+          )}
+
+          {!resettingPassword && (submitError || authError) && (
             <p
               role="alert"
               className="mt-4 border-l-2 border-red-500 px-4 py-3 text-sm text-red-700"
@@ -245,15 +279,6 @@ export default function CustomerAuthModal({
               {submitError || authError}
             </p>
           )}
-          {notice && (
-            <p
-              role="status"
-              className="mt-4 border-l-2 border-site-fg px-4 py-3 text-sm text-site-fg"
-            >
-              {notice}
-            </p>
-          )}
-
           <div className="mt-6 flex items-center justify-between border-t border-site-border pt-5">
             <p className="font-mono text-[0.6rem] uppercase tracking-wider text-site-muted">
               Protected account access

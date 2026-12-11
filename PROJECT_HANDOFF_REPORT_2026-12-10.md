@@ -11,11 +11,12 @@ listings across ten series, with five product types per series. The
 development server is running at `http://localhost:8443` and returned HTTP
 200 during this handoff.
 
-The analytics and accounting data in Supabase is explicitly simulated. The
-accounting schema was applied and verified on 2026-12-09. A newer migration
-with product-focused catalog descriptions has been prepared locally but has
-not yet been applied to Supabase: the latest dashboard visit opened at the
-sign-in page.
+The analytics and accounting data in Supabase was explicitly simulated. The
+accounting schema was applied and verified on 2026-12-09. On 2026-12-10, the
+storefront orders and seeded BI/accounting facts were cleared in the hosted
+database for a fresh start; the catalog and configuration were preserved. A
+newer migration with product-focused catalog descriptions has been prepared
+locally but has not yet been applied to Supabase.
 
 The storefront is not ready to accept real paid orders. Checkout saves orders
 as pending, payment is not connected or verified, no confirmation email is
@@ -52,11 +53,43 @@ distinctions clear until the relevant services and products are real.
 
 ### BI and accounting
 
-The BI population report records the historical seed and its assumptions. The
-reported seed includes 58,020 simulated sales facts over three years, 540
+The BI population report records the historical seed and its assumptions. Its
+population totals below are pre-reset figures: the reported seed included
+58,020 simulated sales facts over three years, 540
 purchase orders with 16,200 lines, 1,568 returns, 450 inventory balances,
 540 expenses, and 5,400 projected monthly rows. Sales targets were left empty
 because they were not finalized. Forecasts are separated from historical facts.
+
+**Current hosted state (verified 2026-12-10):** all 17 selected storefront,
+BI, and accounting fact tables are empty. This includes orders/order items,
+sales facts, purchase orders/lines, inventory movements/balances, returns,
+forecasts, expenses, procurement documents, settlements, and journal entries
+and lines. Products (50), product variants (150), profiles (3), calendar dates
+(1,462), suppliers (5), and warehouses (3) remain. Product variant stock was
+not reset. The 19 seeded chart-of-accounts entries were subsequently removed
+at the user's request; that table is now empty, so accounting posting and
+reports will need chart accounts configured again. See
+`BI_DATABASE_POPULATION_REPORT.txt` for the reset verification.
+
+### Supplier sourcing and receiving
+
+A separate operational supplier workflow was added and applied to hosted
+Supabase on 2026-12-10. It does not reuse the five simulated analytics
+suppliers. The new registry and sourcing tables are empty, so no fictitious
+vendor or purchase has been recorded. All 50 products still need a real,
+verified source; existing variant stock is not evidence that products were
+physically procured.
+
+The admin Suppliers section supports supplier registration and verification,
+per-product source assignments (wholesale, custom manufacturing, or
+print-on-demand), purchase-order creation, and partial/final goods receipts.
+Source approval requires a reference to reviewed licensing or manufacturing
+authorization evidence. Only active suppliers with approved product sources
+can receive stocked purchase orders. Receipt recording updates the related
+variant stock and retains a delivery reference. Print-on-demand sources are
+excluded from stocked receiving, and checkout fulfillment for them is not
+connected. Accounting posting is not connected; the chart of accounts is
+currently empty and must be configured separately.
 
 Nine staged accounting migrations were applied to the hosted Supabase project
 and verified on 2026-12-09:
@@ -90,7 +123,8 @@ The hosted database equivalent is pending in:
 
 This migration updates descriptions for product IDs 1–50 and checks that all
 50 resulting descriptions are populated and product-focused. It does not
-remove licensing notices from product details or series pages.
+remove licensing notices from product details or series pages. The migration
+has not yet been applied or verified against hosted product rows.
 
 ### Workspace and verification
 
@@ -113,6 +147,8 @@ remove licensing notices from product details or series pages.
   merge logic.
 - `src/pages/Checkout.tsx` — pending-order checkout and payment status notices.
 - `src/pages/AdminDashboard.tsx` — current admin and storefront operations.
+- `src/admin/SupplierProcurement.tsx` — supplier verification, product sourcing,
+  purchase orders, and goods receiving.
 - `supabase/migrations/20261201200000_anime_top_ten_catalog.sql` — original
   50-product hosted catalog migration.
 - `supabase/migrations/20261207130000_bi_analytics_seed.sql` and
@@ -123,6 +159,10 @@ remove licensing notices from product details or series pages.
   nine-stage accounting deployment, already applied to hosted Supabase.
 - `supabase/migrations/20261209230500_anime_catalog_product_descriptions.sql` —
   the one known pending hosted migration.
+- `supabase/migrations/20261210150000_supplier_sourcing_workflow.sql` — hosted
+  operational supplier and receiving schema.
+- `supabase/migrations/20261210153000_supplier_source_authorization.sql` —
+  authorization-evidence requirement for product-source approval.
 - `BI_DATABASE_POPULATION_REPORT.txt` — detailed BI/accounting data report and
   hosted accounting verification results.
 
@@ -175,7 +215,8 @@ inventory updates, and manager workflows end-to-end.
 
 ## Next-action recommendation
 
-The immediate, bounded task is to apply and verify the pending description
-migration after Supabase access is restored. In parallel, prepare source control
-and a staging deployment. Treat a live sales launch as blocked until product
-rights, payment, and fulfillment are confirmed and tested.
+The immediate sourcing task is to enter actual supplier details, verify each
+vendor, and assign product-specific sourcing terms before placing a purchase
+order. The pending catalog-description migration and source-control setup
+remain separate next steps. Treat a live sales launch as blocked until product
+rights, stock sources, payment, and fulfillment are confirmed and tested.

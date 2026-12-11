@@ -1,7 +1,11 @@
 import { createElement } from "react"
 import { createBrowserRouter } from "react-router"
 import Layout from "./components/Layout"
-import { redirectAuthenticatedAdmin, requireAdmin } from "./admin/auth"
+import {
+  redirectAuthenticatedAdmin,
+  redirectInviteToPasswordSetup,
+  requireAdmin,
+} from "./admin/auth"
 import { PRODUCTS, SERIES_LIST } from "./data/products"
 import RouteError from "./pages/RouteError"
 
@@ -47,8 +51,21 @@ export const router = createBrowserRouter([
     loader: requireAdmin,
   },
   {
+    path: "/reset-password",
+    handle: {
+      title: "Reset password",
+      description: "Reset the password for your LOXADA A.C.M. account.",
+    },
+    hydrateFallbackElement: routeHydrateFallback,
+    lazy: async () => ({
+      Component: (await import("./pages/PasswordReset")).default,
+    }),
+    ErrorBoundary: RouteError,
+  },
+  {
     path: "/",
     Component: Layout,
+    loader: redirectInviteToPasswordSetup,
     ErrorBoundary: RouteError,
     handle: {
       title: "LOXADA A.C.M. — Anime Culture Market",
@@ -62,7 +79,7 @@ export const router = createBrowserRouter([
         handle: {
           title: "Anime merch and collectibles",
           description:
-            "Shop 50 anime-inspired apparel and collectible concept pieces across Pokémon, Dragon Ball, One Piece, Naruto, and more.",
+            "Shop 50 anime-inspired apparel and collectible pieces across Pokémon, Dragon Ball, One Piece, Naruto, and more.",
         },
         lazy: async () => ({
           Component: (await import("./pages/Home")).default,
@@ -115,6 +132,27 @@ export const router = createBrowserRouter([
         }),
       },
       {
+        path: "product/:id/:feature",
+        handle: {
+          title: (params: Record<string, string | undefined>) => {
+            const product = PRODUCTS.find(
+              (item) => item.id === Number(params.id),
+            )
+            const featureTitles: Record<string, string> = {
+              "full-view": "Full view",
+              "find-size": "Find my size",
+              "size-guide": "Size guide",
+            }
+            return `${featureTitles[params.feature ?? ""] ?? "Product feature"} · ${product?.name ?? "Product"}`
+          },
+          description:
+            "Explore product imagery, fit recommendations, and size measurements.",
+        },
+        lazy: async () => ({
+          Component: (await import("./pages/ProductFeature")).default,
+        }),
+      },
+      {
         path: "series",
         handle: {
           title: "Series",
@@ -156,6 +194,28 @@ export const router = createBrowserRouter([
         },
         lazy: async () => ({
           Component: (await import("./pages/Wishlist")).default,
+        }),
+      },
+      {
+        path: "account",
+        handle: {
+          title: "Your account",
+          description:
+            "View your LOXADA A.C.M. account details and manage your password.",
+        },
+        lazy: async () => ({
+          Component: (await import("./pages/CustomerAccount")).default,
+        }),
+      },
+      {
+        path: "account/orders/:id",
+        handle: {
+          title: "Order receipt",
+          description:
+            "View your LOXADA A.C.M. order receipt and payment status.",
+        },
+        lazy: async () => ({
+          Component: (await import("./pages/OrderReceipt")).default,
         }),
       },
       {

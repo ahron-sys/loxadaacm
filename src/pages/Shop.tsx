@@ -111,7 +111,7 @@ function ProductCard({ product }: { product: Product }) {
                 alt={product.name}
                 loading="lazy"
                 decoding="async"
-                className="w-full h-full object-cover grayscale group-hover:scale-105 transition-transform duration-700"
+                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
             </Link>
             {product.tag && (
@@ -131,43 +131,42 @@ function ProductCard({ product }: { product: Product }) {
             )}
           </div>
           {/* Back */}
-          <div className="card-face card-back absolute inset-0 bg-black text-white p-5 flex flex-col justify-between">
-            <div>
-              <p className="font-mono text-gray-400 text-xs mb-1">
+          <div className="card-face card-back absolute inset-0 flex flex-col justify-between border border-site-border bg-site-bg p-5 text-site-fg">
+            <Link
+              to={`/product/${product.id}`}
+              aria-label={`View ${product.name} details`}
+              className="mb-auto block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-site-fg"
+            >
+              <p className="mb-1 font-mono text-xs text-site-muted">
                 {product.series}
               </p>
-              <h3 className="font-display text-xl font-bold uppercase leading-tight mb-2">
+              <h3 className="mb-2 font-display text-xl font-bold uppercase leading-tight">
                 {product.name}
               </h3>
-              <p className="text-sm text-gray-300 leading-relaxed line-clamp-3">
+              <p className="line-clamp-3 text-sm leading-relaxed text-site-muted">
                 {product.description}
               </p>
-            </div>
+            </Link>
             <div>
-              <Link
-                to={`/product/${product.id}`}
-                className="mb-3 inline-flex font-mono text-[0.65rem] uppercase tracking-widest text-white underline underline-offset-4 transition-opacity hover:opacity-70"
-              >
-                View product preview ↗
-              </Link>
-              <div className="flex gap-1.5 mb-3 flex-wrap">
+              <div className="mb-3 flex flex-wrap gap-1.5">
                 {product.sizes.map((s) => {
                   const qty = product.stock[s]
                   const oos = qty === 0
                   return (
                     <button
                       key={s}
+                      type="button"
                       disabled={oos}
                       onClick={(e) => {
                         e.preventDefault()
                         setSelectedSize(s)
                       }}
-                      className={`font-mono text-xs px-2.5 py-1.5 border transition-colors ${
+                      className={`border px-2.5 py-1.5 font-mono text-xs transition-colors ${
                         oos
-                          ? "border-gray-700 text-gray-600 line-through cursor-not-allowed"
+                          ? "cursor-not-allowed border-site-border text-site-muted line-through"
                           : addSize === s
-                            ? "bg-white text-black border-white"
-                            : "border-gray-600 text-gray-300 hover:border-white hover:text-white"
+                            ? "border-site-fg bg-site-fg text-site-bg"
+                            : "border-site-border text-site-muted hover:border-site-fg hover:text-site-fg"
                       }`}
                     >
                       {s}
@@ -176,9 +175,10 @@ function ProductCard({ product }: { product: Product }) {
                 })}
               </div>
               <button
+                type="button"
                 disabled={!canAdd}
                 onClick={handleAdd}
-                className="w-full bg-white text-black font-display font-bold uppercase text-xs py-3 tracking-widest hover:bg-gray-200 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full bg-site-fg py-3 font-display text-xs font-bold uppercase tracking-widest text-site-bg transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-site-fg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {added
                   ? "— ADDED —"
@@ -278,7 +278,9 @@ export default function Shop() {
         "featured",
       ) as "featured" | "price-asc" | "price-desc" | "new",
     )
-  const [priceMax, setPriceMax] = useState(() => Number(getParam("max", "200")))
+  const [priceMax, setPriceMax] = useState(() =>
+    Number(getParam("max", "5999")),
+  )
   const [query, setQuery] = useState(() => getParam("q"))
   const [filterTag, setFilterTag] = useState(() => getParam("tag"))
   const [audience, setAudience] = useState<AudienceFilter>(() => {
@@ -305,7 +307,7 @@ export default function Shop() {
     const cat = getParam("category") as Category
     const series = getParam("series")
     const sort = getParam("sort", "featured")
-    const max = Number(getParam("max", "200"))
+    const max = Number(getParam("max", "5999"))
     const nextAudience = getParam("audience")
     const nextDepartment = getParam("department")
     setQuery(q)
@@ -423,7 +425,7 @@ export default function Shop() {
     activeSeries !== "" ||
     audience !== "All" ||
     department !== "All" ||
-    priceMax < 200 ||
+    priceMax < 5999 ||
     query ||
     filterTag
 
@@ -633,7 +635,7 @@ export default function Shop() {
                   })
                 }}
                 aria-pressed={activeCategory === category && !filterTag}
-                className={`min-h-11 snap-start touch-manipulation px-4 py-2.5 font-display font-bold uppercase text-xs tracking-widest whitespace-nowrap border-b-2 transition-colors ${
+                className={`interactive-highlight min-h-11 snap-start touch-manipulation px-4 py-2.5 font-display font-bold uppercase text-xs tracking-widest whitespace-nowrap border-b-2 transition-colors ${
                   activeCategory === category && !filterTag
                     ? "text-site-fg border-site-fg"
                     : "text-site-muted border-transparent hover:text-site-fg"
@@ -677,9 +679,9 @@ export default function Shop() {
           </span>
           <input
             type="range"
-            min={20}
-            max={200}
-            step={5}
+            min={599}
+            max={5999}
+            step={100}
             value={priceMax}
             onChange={(e) => setPriceMax(Number(e.target.value))}
             className="w-28"
@@ -702,7 +704,7 @@ export default function Shop() {
         department !== "All" ||
         activeSeries ||
         activeCategory !== "All" ||
-        priceMax < 200) && (
+        priceMax < 5999) && (
         <div className="flex gap-2 mb-6 flex-wrap">
           {activeSeries && (
             <div className="flex items-center gap-1.5 border border-site-border px-3 py-1">
@@ -734,13 +736,13 @@ export default function Shop() {
               </button>
             </div>
           )}
-          {priceMax < 200 && (
+          {priceMax < 5999 && (
             <div className="flex items-center gap-1.5 border border-site-border px-3 py-1">
               <span className="font-mono text-xs text-site-fg">
                 Max price: {format(priceMax)}
               </span>
               <button
-                onClick={() => setPriceMax(200)}
+                onClick={() => setPriceMax(5999)}
                 className="font-mono text-xs text-site-muted hover:text-site-fg"
                 aria-label="Remove maximum price filter"
               >
@@ -851,7 +853,7 @@ export default function Shop() {
                   alt={product.name}
                   loading="lazy"
                   decoding="async"
-                  className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-400"
+                  className="w-full h-full object-cover transition-transform duration-400 group-hover:scale-105"
                 />
               </div>
               <div className="flex-1 flex flex-col justify-between py-1">

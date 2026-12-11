@@ -63,7 +63,7 @@ export default function SeriesPage() {
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
               <span className="rounded-full border border-white/20 bg-white/10 px-4 py-2 font-mono text-xs text-white/80">
-                {products.length} concept pieces
+                {products.length} original pieces
               </span>
               {series?.officialUrl && (
                 <a
@@ -117,7 +117,7 @@ export default function SeriesPage() {
           )}
           <div className="mt-12 flex flex-col gap-2 border-t border-site-border pt-5 text-xs text-site-muted sm:flex-row sm:items-center sm:justify-between">
             <p>
-              LOXADA product concepts are unofficial and not licensed franchise
+              LOXADA pieces are fan-inspired and are not official franchise
               merchandise.
             </p>
             <p>
@@ -160,7 +160,7 @@ export default function SeriesPage() {
               </h1>
               <p className="mt-4 max-w-xl text-sm leading-6 text-white/60">
                 Ten fan-favorite anime universes, each reimagined as a
-                five-piece apparel and collectibles concept capsule.
+                five-piece apparel and collectibles collection.
               </p>
             </div>
             <p className="font-mono text-xs uppercase tracking-wider text-white/50">
@@ -199,7 +199,7 @@ export default function SeriesPage() {
                   {series.name}
                 </h2>
                 <p className="mt-3 font-mono text-xs text-white/60">
-                  5 concept pieces{" "}
+                  5 original pieces{" "}
                   <span className="mx-2 text-neutral-300">·</span> Explore
                   collection <span aria-hidden="true">↗</span>
                 </p>
@@ -243,7 +243,7 @@ function SeriesProductCard({ product }: { product: typeof PRODUCTS[number] }) {
           <div className="anime-product-image">
             <ImageWithFallback
               src={product.images[0]}
-              alt={`${product.name} concept preview`}
+              alt={product.name}
               loading="lazy"
               decoding="async"
               className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"

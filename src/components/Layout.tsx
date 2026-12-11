@@ -14,7 +14,7 @@ import { useToast } from "../store/toast"
 const CURRENCIES: Currency[] = ["PHP", "USD", "JPY", "EUR", "GBP"]
 
 const MARQUEE =
-  "10 ANIME WORLDS · 50 CONCEPT PIECES · FIND YOUR NEXT ARC · COLLECT YOUR FAVORITES · "
+  "10 ANIME WORLDS · 50 ORIGINAL PIECES · FIND YOUR NEXT ARC · COLLECT YOUR FAVORITES · "
 
 function MoonIcon() {
   return (
@@ -201,6 +201,11 @@ function StorefrontLayout() {
                 >
                   <NavLink
                     to={to}
+                    aria-current={
+                      isExactNavActive(to, location.pathname === to) || megaOpen
+                        ? "page"
+                        : undefined
+                    }
                     className={({ isActive }) =>
                       `nav-link font-display font-bold uppercase text-xs tracking-widest transition-colors flex items-center gap-1 ${
                         isExactNavActive(to, isActive) || megaOpen
@@ -232,6 +237,11 @@ function StorefrontLayout() {
                 <NavLink
                   key={to}
                   to={to}
+                  aria-current={
+                    isExactNavActive(to, location.pathname === to)
+                      ? "page"
+                      : undefined
+                  }
                   className={({ isActive }) =>
                     `nav-link font-display font-bold uppercase text-xs tracking-widest transition-colors ${
                       isExactNavActive(to, isActive)
@@ -301,9 +311,20 @@ function StorefrontLayout() {
                           {customer?.email}
                         </p>
                       </div>
+                      <Link
+                        to="/account"
+                        onClick={() => setAccountOpen(false)}
+                        className={`mt-1 block w-full px-3 py-2.5 font-mono text-xs transition-colors hover:bg-site-overlay hover:text-site-fg ${
+                          location.pathname === "/account"
+                            ? "bg-site-accent-soft text-site-fg"
+                            : "text-site-muted"
+                        }`}
+                      >
+                        View account
+                      </Link>
                       <button
                         onClick={() => void handleSignOut()}
-                        className="mt-1 w-full px-3 py-2.5 text-left font-mono text-xs text-site-muted transition-colors hover:bg-site-overlay hover:text-site-fg"
+                        className="w-full px-3 py-2.5 text-left font-mono text-xs text-site-muted transition-colors hover:bg-site-overlay hover:text-site-fg"
                       >
                         Sign out
                       </button>
@@ -376,15 +397,22 @@ function StorefrontLayout() {
                         setCurrency(c)
                         setCurrencyOpen(false)
                       }}
-                      className={`w-full text-left px-3 py-1.5 font-mono text-xs hover:bg-site-overlay transition-colors ${
-                        c === currency ? "text-site-fg" : "text-site-muted"
+                      className={`interactive-highlight flex w-full items-center justify-between px-3 py-1.5 text-left font-mono text-xs transition-colors hover:bg-site-overlay ${
+                        c === currency
+                          ? "bg-site-accent-soft text-site-fg"
+                          : "text-site-muted"
                       }`}
                     >
-                      {c}
+                      <span>{c}</span>
+                      {c === currency && (
+                        <span aria-hidden="true" className="text-site-accent">
+                          ✓
+                        </span>
+                      )}
                     </button>
                   ))}
                   <p className="border-t border-site-border px-3 py-2 font-mono text-[0.55rem] leading-4 text-site-muted">
-                    Approx. display rate: USD 1 = PHP 58
+                    Approx. display rate: PHP 1 = USD 0.0172
                   </p>
                 </div>
               )}
@@ -538,12 +566,21 @@ function StorefrontLayout() {
               Search
             </button>
             {isAuthenticated ? (
-              <button
-                onClick={() => void handleSignOut()}
-                className="block w-full border-t border-site-border py-3 text-left font-display text-sm font-bold uppercase tracking-widest text-site-fg"
-              >
-                Sign out · {customer?.name.split(" ")[0]}
-              </button>
+              <>
+                <Link
+                  to="/account"
+                  onClick={() => setMenuOpen(false)}
+                  className="block w-full border-t border-site-border py-3 text-left font-display text-sm font-bold uppercase tracking-widest text-site-fg"
+                >
+                  My account
+                </Link>
+                <button
+                  onClick={() => void handleSignOut()}
+                  className="block w-full py-3 text-left font-display text-sm font-bold uppercase tracking-widest text-site-muted"
+                >
+                  Sign out · {customer?.name.split(" ")[0]}
+                </button>
+              </>
             ) : (
               <>
                 <button
@@ -587,8 +624,8 @@ function StorefrontLayout() {
                 LOXADA <span className="text-gray-600">A.C.M.</span>
               </span>
               <p className="text-gray-500 text-sm mt-3 leading-relaxed">
-                Anime-inspired concept apparel and collectibles for the next
-                generation of fans.
+                Anime-inspired apparel and collectibles for the next generation
+                of fans.
               </p>
             </div>
             {[
@@ -643,7 +680,7 @@ function StorefrontLayout() {
           </div>
           <div className="pt-6 border-t border-gray-900 flex flex-col sm:flex-row justify-between items-center gap-3">
             <p className="font-mono text-xs text-gray-600">
-              © 2026 LOXADA A.C.M. · Unofficial fan-concept preview
+              © 2026 LOXADA A.C.M. · Fan-inspired merchandise
             </p>
             <p className="font-mono text-xs text-gray-600">
               Online archive · Product and licensing details pending

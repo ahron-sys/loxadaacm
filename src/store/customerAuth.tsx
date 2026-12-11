@@ -12,11 +12,20 @@ import type { User } from "@supabase/supabase-js"
 
 import CustomerAuthModal from "../components/CustomerAuthModal"
 
-import { readProfile } from "../lib/profiles"
+import {
+  readProfile,
+  type ProfileCurrency,
+  type ProfileTheme,
+} from "../lib/profiles"
 
 import { getSupabaseClient, supabase } from "../lib/supabase"
+import { removeStorage } from "../utils/storage"
+import { useCurrency } from "./currency"
+import { useTheme } from "./theme"
 
 export interface Customer {
+  id: string
+
   name: string
 
   email: string
@@ -39,12 +48,20 @@ interface CustomerAuthContextValue {
 
   signIn: (email: string, password: string) => Promise<void>
 
-  signUp: (name: string, email: string, password: string) => Promise<boolean>
+  signUp: (name: string, email: string, password: string) => Promise<void>
 
   signOut: () => Promise<void>
+
+  updateCustomerName: (name: string) => void
 }
 
 const CustomerAuthContext = createContext<CustomerAuthContextValue | null>(null)
+
+interface CustomerSession {
+  customer: Customer
+  preferredTheme: ProfileTheme | null
+  preferredCurrency: ProfileCurrency | null
+}
 
 function messageFromError(error: unknown): string {
   return error instanceof Error
@@ -52,14 +69,14 @@ function messageFromError(error: unknown): string {
     : "Authentication failed. Try again."
 }
 
-async function customerFromUser(user: User): Promise<Customer> {
+async function customerFromUser(user: User): Promise<CustomerSession> {
   const client = getSupabaseClient()
 
   const { data: profileData, error } = await client
 
     .from("profiles")
 
-    .select("full_name, role")
+    .select("full_name, role, preferred_theme, preferred_currency")
 
     .eq("id", user.id)
 
@@ -77,17 +94,24 @@ async function customerFromUser(user: User): Promise<Customer> {
       : ""
 
   return {
-    name:
-      profile?.full_name.trim() ||
-      metadataName ||
-      email.split("@")[0] ||
-      "LOXADA Member",
+    customer: {
+      id: user.id,
+      name:
+        profile?.full_name.trim() ||
+        metadataName ||
+        email.split("@")[0] ||
+        "LOXADA Member",
 
-    email,
+      email,
+    },
+    preferredTheme: profile?.preferred_theme ?? null,
+    preferredCurrency: profile?.preferred_currency ?? null,
   }
 }
 
 export function CustomerAuthProvider({ children }: { children: ReactNode }) {
+  const { setCurrency } = useCurrency()
+  const { setTheme } = useTheme()
   const [customer, setCustomer] = useState<Customer | null>(null)
 
   const [isOpen, setIsOpen] = useState(false)
@@ -100,19 +124,31 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
   const continuationRef = useRef<((customer: Customer) => void) | null>(null)
 
-  const completeAuthentication = useCallback(async (user: User) => {
-    const nextCustomer = await customerFromUser(user)
+  const applyPreferences = useCallback(
+    (session: CustomerSession) => {
+      if (session.preferredTheme) setTheme(session.preferredTheme)
+      if (session.preferredCurrency) setCurrency(session.preferredCurrency)
+    },
+    [setCurrency, setTheme],
+  )
 
-    setCustomer(nextCustomer)
+  const completeAuthentication = useCallback(
+    async (user: User) => {
+      const session = await customerFromUser(user)
 
-    setIsOpen(false)
+      setCustomer(session.customer)
+      applyPreferences(session)
 
-    const continuation = continuationRef.current
+      setIsOpen(false)
 
-    continuationRef.current = null
+      const continuation = continuationRef.current
 
-    continuation?.(nextCustomer)
-  }, [])
+      continuationRef.current = null
+
+      continuation?.(session.customer)
+    },
+    [applyPreferences],
+  )
 
   useEffect(() => {
     if (!supabase) {
@@ -139,10 +175,11 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const nextCustomer = await customerFromUser(session.user)
+        const account = await customerFromUser(session.user)
 
         if (active) {
-          setCustomer(nextCustomer)
+          setCustomer(account.customer)
+          applyPreferences(account)
 
           setAuthError(null)
 
@@ -186,7 +223,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
       subscription.unsubscribe()
     }
-  }, [])
+  }, [applyPreferences])
 
   const openAuth = useCallback(
     (
@@ -269,13 +306,13 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
         if (error) throw error
 
-        if (data.session && data.user) {
-          await completeAuthentication(data.user)
-
-          return true
+        if (!data.user || !data.session) {
+          throw new Error(
+            "Supabase did not start a sign-in session. Try again or sign in if this email is already registered.",
+          )
         }
 
-        return false
+        await completeAuthentication(data.user)
       } catch (error) {
         const message = messageFromError(error)
 
@@ -295,6 +332,19 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error
 
     setCustomer(null)
+    setAuthError(null)
+    setIsOpen(false)
+    continuationRef.current = null
+    setTheme("light")
+    setCurrency("PHP")
+    removeStorage("kw_cart")
+    removeStorage("kw_wishlist")
+    removeStorage("loxada_checkout_draft")
+    window.dispatchEvent(new Event("loxada:customer-session-reset"))
+  }, [setCurrency, setTheme])
+
+  const updateCustomerName = useCallback((name: string) => {
+    setCustomer((current) => (current ? { ...current, name } : current))
   }, [])
 
   return (
@@ -317,6 +367,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
         signUp,
 
         signOut,
+
+        updateCustomerName,
       }}
     >
       {children}

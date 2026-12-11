@@ -1,0 +1,1698 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+
+import type { FormEvent } from "react"
+
+import { PRODUCTS } from "../data/products"
+
+import { getSupabaseClient } from "../lib/supabase"
+
+type SupplierStatus = "pending_verification" | "active" | "inactive"
+
+type SourceStatus = "pending_verification" | "approved" | "inactive"
+
+type SourcingMethod = "wholesale" | "custom_manufacturing" | "print_on_demand"
+
+type PurchaseOrderStatus = "draft" | "ordered" | "partially_received" | "received" | "cancelled"
+
+interface Supplier {
+  id: string
+
+  supplier_code: string
+
+  legal_name: string
+
+  country: string
+
+  contact_name: string | null
+
+  contact_email: string | null
+
+  contact_phone: string | null
+
+  lead_time_days: number
+
+  verification_status: SupplierStatus
+}
+
+interface SupplierSource {
+  id: string
+
+  supplier_id: string
+
+  product_id: number
+
+  supplier_sku: string | null
+
+  authorization_reference: string | null
+
+  sourcing_method: SourcingMethod
+
+  quoted_unit_cost_php: number | null
+
+  minimum_order_quantity: number | null
+
+  lead_time_days: number | null
+
+  source_status: SourceStatus
+}
+
+interface PurchaseOrder {
+  id: string
+
+  purchase_order_number: string
+
+  supplier_id: string
+
+  status: PurchaseOrderStatus
+
+  ordered_at: string
+
+  expected_on: string | null
+}
+
+interface PurchaseOrderLine {
+  id: string
+
+  purchase_order_id: string
+
+  source_id: string
+
+  product_variant_id: string
+
+  quantity_ordered: number
+
+  quantity_received: number
+
+  unit_cost_php: number
+}
+
+interface ProductVariant {
+  id: string
+
+  product_id: number
+
+  size: string
+
+  stock: number
+}
+
+interface SupplierReceipt {
+  id: string
+
+  receipt_number: string
+
+  purchase_order_id: string
+
+  delivery_reference: string | null
+
+  received_at: string
+}
+
+interface SupplierReceiptLine {
+  receipt_id: string
+
+  purchase_order_line_id: string
+
+  quantity_received: number
+}
+
+interface SourcingMethodOption {
+  value: SourcingMethod
+  label: string
+}
+
+const SOURCING_METHODS: SourcingMethodOption[] = [
+  { value: "wholesale", label: "Wholesale / finished goods" },
+
+  { value: "custom_manufacturing", label: "Custom manufacturing" },
+
+  { value: "print_on_demand", label: "Print-on-demand" },
+]
+
+const SUPPLIER_STATUSES = new Set<SupplierStatus>([
+  "pending_verification",
+
+  "active",
+
+  "inactive",
+])
+
+const SOURCE_STATUSES = new Set<SourceStatus>([
+  "pending_verification",
+
+  "approved",
+
+  "inactive",
+])
+
+const ORDER_STATUSES = new Set<PurchaseOrderStatus>([
+  "draft",
+
+  "ordered",
+
+  "partially_received",
+
+  "received",
+
+  "cancelled",
+])
+
+const SOURCING_METHOD_VALUES = new Set<SourcingMethod>(
+  SOURCING_METHODS.map(({ value }) => value),
+)
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string"
+}
+
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isFinite(value))
+}
+
+function isSupplier(value: unknown): value is Supplier {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.supplier_code === "string" &&
+    typeof value.legal_name === "string" &&
+    typeof value.country === "string" &&
+    isNullableString(value.contact_name) &&
+    isNullableString(value.contact_email) &&
+    isNullableString(value.contact_phone) &&
+    typeof value.lead_time_days === "number" &&
+    Number.isInteger(value.lead_time_days) &&
+    typeof value.verification_status === "string" &&
+    SUPPLIER_STATUSES.has(value.verification_status as SupplierStatus)
+  )
+}
+
+function isSupplierSource(value: unknown): value is SupplierSource {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.supplier_id === "string" &&
+    typeof value.product_id === "number" &&
+    Number.isInteger(value.product_id) &&
+    isNullableString(value.supplier_sku) &&
+    isNullableString(value.authorization_reference) &&
+    typeof value.sourcing_method === "string" &&
+    SOURCING_METHOD_VALUES.has(value.sourcing_method as SourcingMethod) &&
+    isNullableNumber(value.quoted_unit_cost_php) &&
+    isNullableNumber(value.minimum_order_quantity) &&
+    isNullableNumber(value.lead_time_days) &&
+    typeof value.source_status === "string" &&
+    SOURCE_STATUSES.has(value.source_status as SourceStatus)
+  )
+}
+
+function isPurchaseOrder(value: unknown): value is PurchaseOrder {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.purchase_order_number === "string" &&
+    typeof value.supplier_id === "string" &&
+    typeof value.status === "string" &&
+    ORDER_STATUSES.has(value.status as PurchaseOrderStatus) &&
+    typeof value.ordered_at === "string" &&
+    isNullableString(value.expected_on)
+  )
+}
+
+function isPurchaseOrderLine(value: unknown): value is PurchaseOrderLine {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.purchase_order_id === "string" &&
+    typeof value.source_id === "string" &&
+    typeof value.product_variant_id === "string" &&
+    typeof value.quantity_ordered === "number" &&
+    Number.isInteger(value.quantity_ordered) &&
+    typeof value.quantity_received === "number" &&
+    Number.isInteger(value.quantity_received) &&
+    typeof value.unit_cost_php === "number" &&
+    Number.isFinite(value.unit_cost_php)
+  )
+}
+
+function isProductVariant(value: unknown): value is ProductVariant {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.product_id === "number" &&
+    Number.isInteger(value.product_id) &&
+    typeof value.size === "string" &&
+    typeof value.stock === "number" &&
+    Number.isInteger(value.stock)
+  )
+}
+
+function isSupplierReceipt(value: unknown): value is SupplierReceipt {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.receipt_number === "string" &&
+    typeof value.purchase_order_id === "string" &&
+    isNullableString(value.delivery_reference) &&
+    typeof value.received_at === "string"
+  )
+}
+
+function isSupplierReceiptLine(value: unknown): value is SupplierReceiptLine {
+  return (
+    isRecord(value) &&
+    typeof value.receipt_id === "string" &&
+    typeof value.purchase_order_line_id === "string" &&
+    typeof value.quantity_received === "number" &&
+    Number.isInteger(value.quantity_received)
+  )
+}
+
+function readRows<T>(
+  value: unknown,
+
+  isRow: (item: unknown) => item is T,
+
+  label: string,
+): T[] {
+  if (!Array.isArray(value) || !value.every(isRow)) {
+    throw new Error(`Supabase returned invalid ${label} data.`)
+  }
+
+  return value
+}
+
+function showError(error: unknown): string {
+  return error instanceof Error ? error.message : "Supplier operation failed."
+}
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+
+    currency: "PHP",
+  }).format(value)
+}
+
+function labelSourcingMethod(method: SourcingMethod) {
+  return SOURCING_METHODS.find(({ value }) => value === method)?.label ?? method
+}
+
+export default function SupplierProcurement() {
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+
+  const [sources, setSources] = useState<SupplierSource[]>([])
+
+  const [orders, setOrders] = useState<PurchaseOrder[]>([])
+
+  const [orderLines, setOrderLines] = useState<PurchaseOrderLine[]>([])
+
+  const [variants, setVariants] = useState<ProductVariant[]>([])
+
+  const [receipts, setReceipts] = useState<SupplierReceipt[]>([])
+
+  const [receiptLines, setReceiptLines] = useState<SupplierReceiptLine[]>([])
+
+  const [loading, setLoading] = useState(true)
+
+  const [busy, setBusy] = useState(false)
+
+  const [error, setError] = useState("")
+
+  const [notice, setNotice] = useState("")
+
+  const [supplierForm, setSupplierForm] = useState({
+    supplierCode: "",
+
+    legalName: "",
+
+    country: "",
+
+    contactName: "",
+
+    contactEmail: "",
+
+    contactPhone: "",
+
+    leadTimeDays: "14",
+  })
+
+  const [sourceForm, setSourceForm] = useState({
+    supplierId: "",
+
+    productId: "",
+
+    sourcingMethod: "wholesale" as SourcingMethod,
+
+    supplierSku: "",
+
+    authorizationReference: "",
+
+    unitCost: "",
+
+    minimumOrderQuantity: "",
+
+    leadTimeDays: "",
+  })
+
+  const [orderForm, setOrderForm] = useState({
+    sourceId: "",
+
+    variantId: "",
+
+    quantity: "1",
+
+    unitCost: "",
+
+    expectedOn: "",
+  })
+
+  const [receiptForm, setReceiptForm] = useState<Record<string, {
+    quantity: string
+    reference: string
+  }>>({})
+
+  const load = useCallback(async () => {
+    setLoading(true)
+
+    setError("")
+
+    try {
+      const client = getSupabaseClient()
+
+      const [
+        supplierResult,
+        sourceResult,
+        orderResult,
+        variantResult,
+        receiptResult,
+      ] = await Promise.all([
+        client.from("supplier_registry").select("*").order("legal_name"),
+        client
+          .from("product_supplier_sources")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        client
+          .from("supplier_purchase_orders")
+          .select("*")
+          .order("ordered_at", { ascending: false })
+          .limit(50),
+        client
+          .from("product_variants")
+          .select("id, product_id, size, stock")
+          .order("product_id"),
+        client
+          .from("supplier_receipts")
+          .select("*")
+          .order("received_at", { ascending: false })
+          .limit(20),
+      ])
+
+      const failure = [
+        supplierResult.error,
+        sourceResult.error,
+        orderResult.error,
+        variantResult.error,
+        receiptResult.error,
+      ].find(Boolean)
+
+      if (failure) throw failure
+
+      const orderRows = readRows(
+        orderResult.data,
+        isPurchaseOrder,
+        "purchase orders",
+      )
+      const receiptRows = readRows(
+        receiptResult.data,
+        isSupplierReceipt,
+        "receipts",
+      )
+      let orderLineData: unknown[] = []
+      let receiptLineData: unknown[] = []
+
+      if (orderRows.length) {
+        const { data, error: lineError } = await client
+          .from("supplier_purchase_order_lines")
+          .select("*")
+          .in(
+            "purchase_order_id",
+            orderRows.map((order) => order.id),
+          )
+          .order("created_at", { ascending: false })
+        if (lineError) throw lineError
+        orderLineData = data
+      }
+
+      if (receiptRows.length) {
+        const { data, error: receiptLineError } = await client
+          .from("supplier_receipt_lines")
+          .select("receipt_id, purchase_order_line_id, quantity_received")
+          .in(
+            "receipt_id",
+            receiptRows.map((receipt) => receipt.id),
+          )
+        if (receiptLineError) throw receiptLineError
+        receiptLineData = data
+      }
+
+      setSuppliers(readRows(supplierResult.data, isSupplier, "suppliers"))
+
+      setSources(
+        readRows(sourceResult.data, isSupplierSource, "supplier sources"),
+      )
+
+      setOrders(orderRows)
+
+      setOrderLines(
+        readRows(orderLineData, isPurchaseOrderLine, "purchase-order lines"),
+      )
+
+      setVariants(
+        readRows(variantResult.data, isProductVariant, "product variants"),
+      )
+
+      setReceipts(receiptRows)
+
+      setReceiptLines(
+        readRows(
+          receiptLineData,
+
+          isSupplierReceiptLine,
+
+          "receipt lines",
+        ),
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load().catch((loadError: unknown) => setError(showError(loadError)))
+  }, [load])
+
+  const suppliersById = useMemo(
+    () => new Map(suppliers.map((supplier) => [supplier.id, supplier])),
+
+    [suppliers],
+  )
+
+  const sourcesById = useMemo(
+    () => new Map(sources.map((source) => [source.id, source])),
+
+    [sources],
+  )
+
+  const ordersById = useMemo(
+    () => new Map(orders.map((order) => [order.id, order])),
+
+    [orders],
+  )
+
+  const variantsById = useMemo(
+    () => new Map(variants.map((variant) => [variant.id, variant])),
+
+    [variants],
+  )
+
+  const sourcedProductCount = useMemo(() => {
+    const activeSupplierIds = new Set(
+      suppliers
+        .filter((supplier) => supplier.verification_status === "active")
+        .map((supplier) => supplier.id),
+    )
+    return new Set(
+      sources
+        .filter(
+          (source) =>
+            source.source_status === "approved" &&
+            activeSupplierIds.has(source.supplier_id),
+        )
+        .map((source) => source.product_id),
+    ).size
+  }, [sources, suppliers])
+
+  const selectedSource = sources.find(
+    (source) => source.id === orderForm.sourceId,
+  )
+
+  const availableVariants = selectedSource
+    ? variants.filter(
+        (variant) => variant.product_id === selectedSource.product_id,
+      )
+    : []
+
+  async function runAction(action: () => Promise<void>) {
+    setBusy(true)
+
+    setError("")
+
+    setNotice("")
+
+    try {
+      await action()
+
+      await load()
+    } catch (actionError) {
+      setError(showError(actionError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createSupplier(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    await runAction(async () => {
+      const leadTimeDays = Number(supplierForm.leadTimeDays)
+
+      if (!Number.isInteger(leadTimeDays) || leadTimeDays < 1) {
+        throw new Error("Lead time must be a positive number of days.")
+      }
+
+      const { error: insertError } = await getSupabaseClient()
+
+        .from("supplier_registry")
+
+        .insert({
+          supplier_code: supplierForm.supplierCode.trim().toUpperCase(),
+
+          legal_name: supplierForm.legalName.trim(),
+
+          country: supplierForm.country.trim(),
+
+          contact_name: supplierForm.contactName.trim() || null,
+
+          contact_email: supplierForm.contactEmail.trim() || null,
+
+          contact_phone: supplierForm.contactPhone.trim() || null,
+
+          lead_time_days: leadTimeDays,
+        })
+
+      if (insertError) throw insertError
+
+      setSupplierForm({
+        supplierCode: "",
+
+        legalName: "",
+
+        country: "",
+
+        contactName: "",
+
+        contactEmail: "",
+
+        contactPhone: "",
+
+        leadTimeDays: "14",
+      })
+
+      setNotice("Supplier saved for verification.")
+    })
+  }
+
+  async function updateSupplierStatus(
+    supplier: Supplier,
+
+    verificationStatus: SupplierStatus,
+  ) {
+    await runAction(async () => {
+      const { error: updateError } = await getSupabaseClient()
+
+        .from("supplier_registry")
+
+        .update({ verification_status: verificationStatus })
+
+        .eq("id", supplier.id)
+
+      if (updateError) throw updateError
+
+      setNotice(`Supplier status updated to ${verificationStatus}.`)
+    })
+  }
+
+  async function createSource(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    await runAction(async () => {
+      const productId = Number(sourceForm.productId)
+
+      if (
+        !Number.isInteger(productId) ||
+        !PRODUCTS.some((p) => p.id === productId)
+      ) {
+        throw new Error("Choose a catalog product.")
+      }
+
+      const optionalNumber = (raw: string, label: string, integer: boolean) => {
+        if (!raw.trim()) return null
+
+        const value = Number(raw)
+
+        if (
+          !Number.isFinite(value) ||
+          value < 0 ||
+          (integer && (!Number.isInteger(value) || value === 0))
+        ) {
+          throw new Error(`${label} is invalid.`)
+        }
+
+        return value
+      }
+
+      const unitCost = optionalNumber(sourceForm.unitCost, "Unit cost", false)
+
+      const minimumOrderQuantity = optionalNumber(
+        sourceForm.minimumOrderQuantity,
+
+        "Minimum order quantity",
+
+        true,
+      )
+
+      const leadTimeDays = optionalNumber(
+        sourceForm.leadTimeDays,
+
+        "Lead time",
+
+        true,
+      )
+
+      const { error: insertError } = await getSupabaseClient()
+
+        .from("product_supplier_sources")
+
+        .insert({
+          supplier_id: sourceForm.supplierId,
+
+          product_id: productId,
+
+          supplier_sku: sourceForm.supplierSku.trim() || null,
+
+          authorization_reference:
+            sourceForm.authorizationReference.trim() || null,
+
+          sourcing_method: sourceForm.sourcingMethod,
+
+          quoted_unit_cost_php: unitCost,
+
+          minimum_order_quantity: minimumOrderQuantity,
+
+          lead_time_days: leadTimeDays,
+        })
+
+      if (insertError) throw insertError
+
+      setSourceForm((current) => ({
+        ...current,
+
+        supplierSku: "",
+
+        authorizationReference: "",
+
+        unitCost: "",
+
+        minimumOrderQuantity: "",
+
+        leadTimeDays: "",
+      }))
+
+      setNotice("Product source saved for verification.")
+    })
+  }
+
+  async function updateSourceStatus(
+    source: SupplierSource,
+
+    sourceStatus: SourceStatus,
+  ) {
+    await runAction(async () => {
+      const { error: updateError } = await getSupabaseClient()
+
+        .from("product_supplier_sources")
+
+        .update({ source_status: sourceStatus })
+
+        .eq("id", source.id)
+
+      if (updateError) throw updateError
+
+      setNotice(`Product source status updated to ${sourceStatus}.`)
+    })
+  }
+
+  async function createPurchaseOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    await runAction(async () => {
+      const quantity = Number(orderForm.quantity)
+
+      const unitCost = Number(orderForm.unitCost)
+
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error("Order quantity must be a positive whole number.")
+      }
+
+      if (!Number.isFinite(unitCost) || unitCost < 0) {
+        throw new Error("Enter a valid quoted unit cost in PHP.")
+      }
+
+      const { error: createError } = await getSupabaseClient().rpc(
+        "create_supplier_purchase_order",
+
+        {
+          p_source_id: orderForm.sourceId,
+
+          p_product_variant_id: orderForm.variantId,
+
+          p_quantity: quantity,
+
+          p_unit_cost_php: unitCost,
+
+          p_expected_on: orderForm.expectedOn || null,
+        },
+      )
+
+      if (createError) throw createError
+
+      setOrderForm({
+        sourceId: "",
+
+        variantId: "",
+
+        quantity: "1",
+
+        unitCost: "",
+
+        expectedOn: "",
+      })
+
+      setNotice("Purchase order placed. Stock will change only when received.")
+    })
+  }
+
+  async function receivePurchaseOrderLine(
+    line: PurchaseOrderLine,
+
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+
+    const form = receiptForm[line.id] ?? { quantity: "", reference: "" }
+
+    await runAction(async () => {
+      const quantity = Number(form.quantity)
+
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error("Received quantity must be a positive whole number.")
+      }
+
+      const { error: receiveError } = await getSupabaseClient().rpc(
+        "receive_supplier_purchase_order_line",
+
+        {
+          p_purchase_order_line_id: line.id,
+
+          p_quantity: quantity,
+
+          p_delivery_reference: form.reference.trim() || null,
+        },
+      )
+
+      if (receiveError) throw receiveError
+
+      setReceiptForm((current) => ({
+        ...current,
+
+        [line.id]: { quantity: "", reference: "" },
+      }))
+
+      setNotice("Goods receipt recorded and variant stock updated.")
+    })
+  }
+
+  const panelClass = "border border-black/15 bg-white/45 p-5 sm:p-6"
+
+  const inputClass =
+    "w-full border border-black/20 bg-white px-3 py-2 text-sm outline-none focus:border-black"
+
+  const buttonClass =
+    "border border-black/25 px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider transition-colors hover:bg-black hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+
+  return (
+    <section id="suppliers" className="scroll-mt-24 space-y-6">
+      <div>
+        <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
+          Operational sourcing · actual records only
+        </p>
+        <h2 className="mt-1 font-display text-3xl font-black uppercase">
+          Suppliers &amp; receiving
+        </h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-black/60">
+          The five sample analytics suppliers are not used here. Add a real
+          vendor, verify it, and assign it to products before creating a
+          purchase order. Receiving an approved order records the delivery and
+          increases variant stock.
+        </p>
+      </div>
+
+      {error && (
+        <p
+          className="border border-red-800/25 bg-red-50 p-3 text-sm text-red-900"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p
+          className="border border-emerald-800/20 bg-emerald-50 p-3 text-sm text-emerald-900"
+          role="status"
+        >
+          {notice}
+        </p>
+      )}
+      <p className="border border-amber-900/20 bg-amber-50 p-3 text-sm text-amber-950">
+        Verified sourcing: {sourcedProductCount} of {PRODUCTS.length} products.
+        The remaining {PRODUCTS.length - sourcedProductCount} need a real
+        supplier/source; existing variant stock is not proof of physical stock.
+      </p>
+      {loading && (
+        <p className="font-mono text-xs text-black/55" role="status">
+          Loading supplier records…
+        </p>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <article className={panelClass}>
+          <h3 className="font-display text-xl font-black uppercase">
+            Register a supplier
+          </h3>
+          <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
+            New vendors start pending. Verify contact details and commercial
+            terms before activating them.
+          </p>
+          <form
+            onSubmit={(event) => void createSupplier(event)}
+            className="space-y-3"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs">
+                <span>Supplier code</span>
+                <input
+                  required
+                  value={supplierForm.supplierCode}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      supplierCode: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={32}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Legal / trading name</span>
+                <input
+                  required
+                  value={supplierForm.legalName}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      legalName: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={160}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Country</span>
+                <input
+                  required
+                  value={supplierForm.country}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      country: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={80}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Lead time (days)</span>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="1"
+                  value={supplierForm.leadTimeDays}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      leadTimeDays: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Contact name</span>
+                <input
+                  value={supplierForm.contactName}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      contactName: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={120}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Contact email</span>
+                <input
+                  type="email"
+                  value={supplierForm.contactEmail}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      contactEmail: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={254}
+                />
+              </label>
+              <label className="space-y-1 text-xs sm:col-span-2">
+                <span>Contact phone</span>
+                <input
+                  type="tel"
+                  value={supplierForm.contactPhone}
+                  onChange={(event) =>
+                    setSupplierForm((current) => ({
+                      ...current,
+
+                      contactPhone: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={40}
+                />
+              </label>
+            </div>
+            <button type="submit" disabled={busy} className={buttonClass}>
+              Save supplier
+            </button>
+          </form>
+
+          <div className="mt-5 space-y-2 border-t border-black/10 pt-4">
+            <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
+              Registered suppliers ({suppliers.length})
+            </h4>
+            {suppliers.map((supplier) => (
+              <div
+                key={supplier.id}
+                className="flex flex-col gap-2 border-b border-black/10 py-3 sm:flex-row sm:items-center"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-display font-bold">
+                    {supplier.legal_name}
+                  </p>
+                  <p className="font-mono text-[0.65rem] text-black/50">
+                    {supplier.supplier_code} · {supplier.country} ·{" "}
+                    {supplier.lead_time_days}d lead
+                    {supplier.contact_email
+                      ? ` · ${supplier.contact_email}`
+                      : ""}
+                  </p>
+                </div>
+                <span className="font-mono text-[0.6rem] uppercase">
+                  {supplier.verification_status.replace(/_/g, " ")}
+                </span>
+                {supplier.verification_status !== "active" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void updateSupplierStatus(supplier, "active")
+                    }
+                    className={buttonClass}
+                  >
+                    {supplier.verification_status === "inactive"
+                      ? "Reactivate after review"
+                      : "Mark verified"}
+                  </button>
+                )}
+                {supplier.verification_status === "active" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void updateSupplierStatus(supplier, "inactive")
+                    }
+                    className={buttonClass}
+                  >
+                    Deactivate
+                  </button>
+                )}
+              </div>
+            ))}
+            {!suppliers.length && !loading && (
+              <p className="py-2 text-xs text-black/55">
+                No operational suppliers are registered. The simulated analytics
+                suppliers are intentionally kept separate.
+              </p>
+            )}
+          </div>
+        </article>
+
+        <article className={panelClass}>
+          <h3 className="font-display text-xl font-black uppercase">
+            Assign a product source
+          </h3>
+          <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
+            Set sourcing method per product. Assignments require verification
+            before they can be used for procurement.
+          </p>
+          <p className="mb-4 border-l-2 border-black/25 pl-3 text-xs leading-5 text-black/60">
+            Mixed-model starting guide: apparel can be custom-made or
+            print-on-demand; figures and collectibles should come from an
+            authorized wholesaler or rights-cleared manufacturer; prints can use
+            a print shop or print-on-demand. These are suggestions, not existing
+            supplier agreements.
+          </p>
+          <form
+            onSubmit={(event) => void createSource(event)}
+            className="space-y-3"
+          >
+            <label className="block space-y-1 text-xs">
+              <span>Supplier</span>
+              <select
+                required
+                value={sourceForm.supplierId}
+                onChange={(event) =>
+                  setSourceForm((current) => ({
+                    ...current,
+
+                    supplierId: event.target.value,
+                  }))
+                }
+                className={inputClass}
+              >
+                <option value="">Select a supplier</option>
+                {suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.supplier_code} — {supplier.legal_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span>Product</span>
+              <select
+                required
+                value={sourceForm.productId}
+                onChange={(event) =>
+                  setSourceForm((current) => ({
+                    ...current,
+
+                    productId: event.target.value,
+                  }))
+                }
+                className={inputClass}
+              >
+                <option value="">Select a catalog product</option>
+                {PRODUCTS.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.name} · {product.series}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs">
+                <span>Sourcing method</span>
+                <select
+                  value={sourceForm.sourcingMethod}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      sourcingMethod: event.target.value as SourcingMethod,
+                    }))
+                  }
+                  className={inputClass}
+                >
+                  {SOURCING_METHODS.map((method) => (
+                    <option key={method.value} value={method.value}>
+                      {method.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Supplier SKU (optional)</span>
+                <input
+                  value={sourceForm.supplierSku}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      supplierSku: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={80}
+                />
+              </label>
+              <label className="space-y-1 text-xs sm:col-span-2">
+                <span>IP / manufacturing authorization reference</span>
+                <input
+                  required
+                  value={sourceForm.authorizationReference}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      authorizationReference: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                  maxLength={240}
+                  placeholder="Internal reference to reviewed licensing/authorization evidence"
+                />
+                <span className="block text-[0.65rem] leading-4 text-black/50">
+                  Store the document securely elsewhere; enter its reference
+                  here. The source cannot be approved without it.
+                </span>
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Quoted unit cost PHP (optional)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={sourceForm.unitCost}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      unitCost: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Minimum order quantity</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={sourceForm.minimumOrderQuantity}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      minimumOrderQuantity: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span>Source lead time (days)</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={sourceForm.leadTimeDays}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      leadTimeDays: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={busy || suppliers.length === 0}
+              className={buttonClass}
+            >
+              Save source for review
+            </button>
+          </form>
+
+          <div className="mt-5 space-y-2 border-t border-black/10 pt-4">
+            <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
+              Product-source assignments ({sources.length})
+            </h4>
+            {sources.map((source) => {
+              const product = PRODUCTS.find(
+                (item) => item.id === source.product_id,
+              )
+
+              const supplier = suppliersById.get(source.supplier_id)
+
+              return (
+                <div
+                  key={source.id}
+                  className="flex flex-col gap-2 border-b border-black/10 py-3 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display font-bold">
+                      {product?.name ?? `Product #${source.product_id}`}
+                    </p>
+                    <p className="font-mono text-[0.65rem] text-black/50">
+                      {supplier?.supplier_code ?? "Unknown supplier"} ·{" "}
+                      {labelSourcingMethod(source.sourcing_method)}
+                      {source.quoted_unit_cost_php !== null
+                        ? ` · ${formatCurrency(source.quoted_unit_cost_php)}`
+                        : ""}
+                      {source.authorization_reference
+                        ? " · authorization referenced"
+                        : " · authorization missing"}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[0.6rem] uppercase">
+                    {source.source_status.replace(/_/g, " ")}
+                  </span>
+                  {source.source_status !== "approved" && (
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        !supplier ||
+                        supplier.verification_status !== "active" ||
+                        !source.authorization_reference?.trim()
+                      }
+                      onClick={() =>
+                        void updateSourceStatus(source, "approved")
+                      }
+                      className={buttonClass}
+                    >
+                      {source.source_status === "inactive"
+                        ? "Reactivate source"
+                        : "Approve source"}
+                    </button>
+                  )}
+                  {source.source_status !== "inactive" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void updateSourceStatus(source, "inactive")
+                      }
+                      className={buttonClass}
+                    >
+                      Deactivate
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+            {!sources.length && !loading && (
+              <p className="py-2 text-xs text-black/55">
+                Products remain unsourced until a real supplier is entered and
+                verified.
+              </p>
+            )}
+          </div>
+        </article>
+      </div>
+
+      <article className={panelClass}>
+        <h3 className="font-display text-xl font-black uppercase">
+          Purchase and receive
+        </h3>
+        <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
+          Orders can use only approved suppliers and product sources with
+          reviewed authorization evidence. Print-on-demand suppliers are
+          recorded as sources, but checkout fulfillment is not connected; they
+          do not create stocked purchase orders.
+        </p>
+        <form
+          onSubmit={(event) => void createPurchaseOrder(event)}
+          className="grid gap-3 md:grid-cols-2 xl:grid-cols-5"
+        >
+          <label className="space-y-1 text-xs">
+            <span>Approved product source</span>
+            <select
+              required
+              value={orderForm.sourceId}
+              onChange={(event) =>
+                setOrderForm((current) => ({
+                  ...current,
+
+                  sourceId: event.target.value,
+
+                  variantId: "",
+
+                  unitCost:
+                    sources
+                      .find((source) => source.id === event.target.value)
+
+                      ?.quoted_unit_cost_php?.toString() ?? "",
+                }))
+              }
+              className={inputClass}
+            >
+              <option value="">Select a source</option>
+              {sources
+
+                .filter(
+                  (source) =>
+                    source.source_status === "approved" &&
+                    source.sourcing_method !== "print_on_demand" &&
+                    suppliersById.get(source.supplier_id)
+                      ?.verification_status === "active",
+                )
+
+                .map((source) => (
+                  <option key={source.id} value={source.id}>
+                    {PRODUCTS.find((p) => p.id === source.product_id)?.name ??
+                      `Product #${source.product_id}`}{" "}
+                    · {suppliersById.get(source.supplier_id)?.supplier_code}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-xs">
+            <span>Variant</span>
+            <select
+              required
+              value={orderForm.variantId}
+              onChange={(event) =>
+                setOrderForm((current) => ({
+                  ...current,
+
+                  variantId: event.target.value,
+                }))
+              }
+              className={inputClass}
+              disabled={!selectedSource}
+            >
+              <option value="">Select a variant</option>
+              {availableVariants.map((variant) => (
+                <option key={variant.id} value={variant.id}>
+                  {variant.size} · current stock {variant.stock}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-xs">
+            <span>Order quantity</span>
+            <input
+              required
+              type="number"
+              min="1"
+              step="1"
+              value={orderForm.quantity}
+              onChange={(event) =>
+                setOrderForm((current) => ({
+                  ...current,
+
+                  quantity: event.target.value,
+                }))
+              }
+              className={inputClass}
+            />
+          </label>
+          <label className="space-y-1 text-xs">
+            <span>Unit cost PHP</span>
+            <input
+              required
+              type="number"
+              min="0"
+              step="0.01"
+              value={orderForm.unitCost}
+              onChange={(event) =>
+                setOrderForm((current) => ({
+                  ...current,
+
+                  unitCost: event.target.value,
+                }))
+              }
+              className={inputClass}
+            />
+          </label>
+          <label className="space-y-1 text-xs">
+            <span>Expected delivery</span>
+            <input
+              type="date"
+              min={new Date().toISOString().slice(0, 10)}
+              value={orderForm.expectedOn}
+              onChange={(event) =>
+                setOrderForm((current) => ({
+                  ...current,
+
+                  expectedOn: event.target.value,
+                }))
+              }
+              className={inputClass}
+            />
+          </label>
+          <div className="md:col-span-2 xl:col-span-5">
+            <button
+              type="submit"
+              disabled={
+                busy ||
+                !orderForm.sourceId ||
+                !orderForm.variantId ||
+                !orderForm.unitCost
+              }
+              className={buttonClass}
+            >
+              Place purchase order
+            </button>
+          </div>
+        </form>
+
+        <div className="mt-6 overflow-x-auto">
+          <table className="w-full min-w-[52rem] text-left text-sm">
+            <thead>
+              <tr className="border-y border-black/10 font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                <th className="px-3 py-3 font-normal">
+                  PO / supplier / product
+                </th>
+                <th className="px-3 py-3 font-normal">Ordered / received</th>
+                <th className="px-3 py-3 font-normal">Status</th>
+                <th className="px-3 py-3 font-normal">Goods receipt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.flatMap((order) => {
+                const lines = orderLines.filter(
+                  (line) => line.purchase_order_id === order.id,
+                )
+
+                return lines.map((line) => {
+                  const source = sourcesById.get(line.source_id)
+
+                  const variant = variantsById.get(line.product_variant_id)
+
+                  const product = source
+                    ? PRODUCTS.find((item) => item.id === source.product_id)
+                    : undefined
+
+                  const supplier = suppliersById.get(order.supplier_id)
+
+                  const outstanding =
+                    line.quantity_ordered - line.quantity_received
+
+                  const form = receiptForm[line.id] ?? {
+                    quantity: "",
+
+                    reference: "",
+                  }
+
+                  return (
+                    <tr
+                      key={line.id}
+                      className="border-b border-black/10 align-top"
+                    >
+                      <td className="px-3 py-3">
+                        <p className="font-display font-bold">
+                          {order.purchase_order_number}
+                        </p>
+                        <p className="font-mono text-[0.65rem] text-black/55">
+                          {supplier?.legal_name ?? "Unknown supplier"} ·{" "}
+                          {product?.name ?? "Unknown product"} ·{" "}
+                          {variant?.size ?? "Unknown variant"}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-xs">
+                        {line.quantity_ordered} / {line.quantity_received}
+                        <p className="mt-1 text-black/50">
+                          {formatCurrency(line.unit_cost_php)} each
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-[0.65rem] uppercase">
+                        {order.status.replace(/_/g, " ")}
+                        {order.expected_on && (
+                          <p className="mt-1 normal-case text-black/50">
+                            Due {order.expected_on}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        {outstanding > 0 &&
+                        (order.status === "ordered" ||
+                          order.status === "partially_received") ? (
+                          <form
+                            onSubmit={(event) =>
+                              void receivePurchaseOrderLine(line, event)
+                            }
+                            className="flex min-w-64 flex-wrap gap-2"
+                          >
+                            <label
+                              className="sr-only"
+                              htmlFor={`receive-${line.id}`}
+                            >
+                              Quantity received, maximum {outstanding}
+                            </label>
+                            <input
+                              id={`receive-${line.id}`}
+                              type="number"
+                              min="1"
+                              max={outstanding}
+                              step="1"
+                              required
+                              value={form.quantity}
+                              onChange={(event) =>
+                                setReceiptForm((current) => ({
+                                  ...current,
+
+                                  [line.id]: {
+                                    ...form,
+
+                                    quantity: event.target.value,
+                                  },
+                                }))
+                              }
+                              className="w-24 border border-black/20 px-2 py-1 font-mono text-xs"
+                            />
+                            <label
+                              className="sr-only"
+                              htmlFor={`delivery-${line.id}`}
+                            >
+                              Supplier delivery reference
+                            </label>
+                            <input
+                              id={`delivery-${line.id}`}
+                              value={form.reference}
+                              onChange={(event) =>
+                                setReceiptForm((current) => ({
+                                  ...current,
+
+                                  [line.id]: {
+                                    ...form,
+
+                                    reference: event.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="Delivery ref"
+                              maxLength={120}
+                              className="w-32 border border-black/20 px-2 py-1 text-xs"
+                            />
+                            <button
+                              type="submit"
+                              disabled={busy}
+                              className={buttonClass}
+                            >
+                              Receive
+                            </button>
+                          </form>
+                        ) : (
+                          <span className="font-mono text-xs text-black/50">
+                            {outstanding === 0
+                              ? "Fully received"
+                              : "No receiving action"}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })
+              })}
+              {!orders.length && !loading && (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="px-3 py-8 text-center font-mono text-xs text-black/55"
+                  >
+                    No operational purchase orders yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article className={panelClass}>
+        <h3 className="font-display text-lg font-black uppercase">
+          Recent goods receipts
+        </h3>
+        <p className="mb-3 mt-1 text-xs text-black/55">
+          Each receipt is retained as a traceable inventory source.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {receipts.map((receipt) => {
+            const order = ordersById.get(receipt.purchase_order_id)
+
+            const totalReceived = receiptLines
+
+              .filter((line) => line.receipt_id === receipt.id)
+
+              .reduce((sum, line) => sum + line.quantity_received, 0)
+
+            return (
+              <div key={receipt.id} className="border border-black/10 p-3">
+                <p className="font-display font-bold">
+                  {receipt.receipt_number}
+                </p>
+                <p className="font-mono text-[0.65rem] text-black/55">
+                  {order?.purchase_order_number ?? "Purchase order"} ·{" "}
+                  {totalReceived} units ·{" "}
+                  {new Date(receipt.received_at).toLocaleDateString()}
+                </p>
+                {receipt.delivery_reference && (
+                  <p className="mt-1 text-xs">
+                    Delivery ref: {receipt.delivery_reference}
+                  </p>
+                )}
+              </div>
+            )
+          })}
+          {!receipts.length && !loading && (
+            <p className="text-xs text-black/55">
+              No goods receipts recorded yet.
+            </p>
+          )}
+        </div>
+      </article>
+    </section>
+  )
+}

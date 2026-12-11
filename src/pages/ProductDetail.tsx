@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react"
-import { useParams, Link, Navigate } from "react-router"
+import { useParams, Link, Navigate, useLocation } from "react-router"
 import {
   PRODUCTS,
   REVIEWS,
@@ -14,7 +14,6 @@ import { useToast } from "../store/toast"
 import { useCurrency } from "../store/currency"
 import ImageZoom from "../components/ImageZoom"
 import ImageWithFallback from "../components/ImageWithFallback"
-import SizeQuiz from "../components/SizeQuiz"
 import type { Size } from "../data/products"
 
 interface StarRatingProps {
@@ -97,12 +96,10 @@ export default function ProductDetail() {
     useState<"description" | "details" | "sizing" | "reviews">("description")
   const [showStickyBar, setShowStickyBar] = useState(false)
   const [wishlistAnim, setWishlistAnim] = useState(false)
-  const [quizOpen, setQuizOpen] = useState(false)
   const [notifySize, setNotifySize] = useState<Size | null>(null)
   const [notifyEmail, setNotifyEmail] = useState("")
   const [notifySent, setNotifySent] = useState<Size | null>(null)
-  const [lightboxOpen, setLightboxOpen] = useState(false)
-  const [lightboxIdx, setLightboxIdx] = useState(0)
+  const location = useLocation()
 
   const addBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -135,19 +132,12 @@ export default function ProductDetail() {
     return () => observer.disconnect()
   }, [product])
 
-  const imageCount = product?.images.length ?? 1
-
   useEffect(() => {
-    if (!lightboxOpen) return
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxOpen(false)
-      if (e.key === "ArrowRight") setLightboxIdx((i) => (i + 1) % imageCount)
-      if (e.key === "ArrowLeft")
-        setLightboxIdx((i) => (i - 1 + imageCount) % imageCount)
+    const state = location.state as { selectedSize?: Size } | null
+    if (state?.selectedSize && product?.sizes.includes(state.selectedSize)) {
+      setSelectedSize(state.selectedSize)
     }
-    window.addEventListener("keydown", handler)
-    return () => window.removeEventListener("keydown", handler)
-  }, [lightboxOpen, imageCount])
+  }, [location.state, product])
 
   if (!product) return <Navigate to="/shop" replace />
 
@@ -174,7 +164,7 @@ export default function ProductDetail() {
   const seriesStory = SERIES_STORIES[product.seriesSlug]
   const galleryLabels = product.isPlaceholder
     ? ["Collection mood"]
-    : ["Silhouette", "Construction", "Series world"]
+    : ["Product image", "Construction", "Series world"]
   const swatchClasses = [
     "bg-black",
     "bg-zinc-600",
@@ -239,11 +229,6 @@ export default function ProductDetail() {
     })
   }
 
-  const handleQuizResult = (size: Size) => {
-    setSelectedSize(size)
-    setQuizOpen(false)
-  }
-
   return (
     <div className="animate-page">
       {/* Breadcrumb */}
@@ -274,32 +259,35 @@ export default function ProductDetail() {
           {/* Images */}
           <div className="flex gap-4">
             {/* Thumbnails */}
-            <div className="flex flex-col gap-2 flex-shrink-0">
-              {product.images.map((img, i) => (
-                <button
-                  key={i}
-                  onClick={() => setActiveImage(i)}
-                  className={`w-16 h-20 overflow-hidden border-2 transition-all flex-shrink-0 ${
-                    activeImage === i
-                      ? "border-site-fg"
-                      : "border-transparent opacity-50 hover:opacity-100"
-                  }`}
-                >
-                  <ImageWithFallback
-                    src={img}
-                    alt={`View ${i + 1}`}
-                    className="w-full h-full object-cover grayscale"
-                  />
-                  <span className="sr-only">
-                    {galleryLabels[i] ?? `View ${i + 1}`}
-                  </span>
-                </button>
-              ))}
-            </div>
+            {product.images.length > 1 && (
+              <div className="flex flex-col gap-2 flex-shrink-0">
+                {product.images.map((img, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setActiveImage(i)}
+                    aria-label={`View ${galleryLabels[i] ?? `image ${i + 1}`}`}
+                    aria-pressed={activeImage === i}
+                    className={`w-16 h-20 overflow-hidden border-2 transition-all flex-shrink-0 ${
+                      activeImage === i
+                        ? "border-site-fg"
+                        : "border-transparent opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    <ImageWithFallback
+                      src={img}
+                      alt=""
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Zoomable main image */}
-            <div className="flex-1 relative" style={{ height: 560 }}>
+            <div className="relative min-w-0 flex-1" style={{ height: 560 }}>
               <ImageZoom
+                key={product.images[activeImage]}
                 src={product.images[activeImage]}
                 alt={product.name}
                 className="w-full h-full bg-site-card"
@@ -313,13 +301,10 @@ export default function ProductDetail() {
                 {String(activeImage + 1).padStart(2, "0")} /{" "}
                 {galleryLabels[activeImage] ?? "Editorial"}
               </div>
-              <button
-                onClick={() => {
-                  setLightboxIdx(activeImage)
-                  setLightboxOpen(true)
-                }}
-                className="absolute bottom-3 right-3 bg-black/60 text-white font-mono text-xs px-2 py-1.5 flex items-center gap-1.5 hover:bg-black/80 transition-colors"
-                aria-label="View full screen"
+              <Link
+                to={`/product/${product.id}/full-view?image=${activeImage}`}
+                className="absolute bottom-3 right-3 z-10 bg-black/75 px-3 py-2 font-mono text-xs uppercase tracking-wider text-white transition-colors hover:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                aria-label="Open full-size product image"
               >
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                   <path
@@ -330,7 +315,7 @@ export default function ProductDetail() {
                   />
                 </svg>
                 Full view
-              </button>
+              </Link>
             </div>
           </div>
 
@@ -431,7 +416,8 @@ export default function ProductDetail() {
                     <button
                       key={color}
                       onClick={() => setSelectedColor(color)}
-                      className={`flex h-9 w-9 items-center justify-center border transition-all ${
+                      aria-pressed={selectedColor === color}
+                      className={`interactive-highlight flex h-9 w-9 items-center justify-center border transition-all ${
                         selectedColor === color ||
                         (!selectedColor && index === 0)
                           ? "border-site-fg p-1"
@@ -451,25 +437,24 @@ export default function ProductDetail() {
 
             {/* Product option selector */}
             <div className="mb-6">
-              <div className="flex items-center justify-between mb-3">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <span className="font-display font-bold uppercase text-sm tracking-widest text-site-fg">
                   {optionLabel}
                 </span>
                 {!isMerchandise && (
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => setQuizOpen(true)}
-                      className="font-mono text-xs text-site-muted hover:text-site-fg underline transition-colors"
+                  <div className="flex items-center gap-2">
+                    <Link
+                      to={`/product/${product.id}/find-size`}
+                      className="border border-site-border px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider text-site-muted transition-colors hover:border-site-fg hover:text-site-fg"
                     >
                       Find my size
-                    </button>
-                    <span className="text-site-border">·</span>
-                    <button
-                      onClick={() => setActiveTab("sizing")}
-                      className="font-mono text-xs text-site-muted hover:text-site-fg underline transition-colors"
+                    </Link>
+                    <Link
+                      to={`/product/${product.id}/size-guide`}
+                      className="border border-site-border px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider text-site-muted transition-colors hover:border-site-fg hover:text-site-fg"
                     >
                       Size guide
-                    </button>
+                    </Link>
                   </div>
                 )}
               </div>
@@ -494,7 +479,8 @@ export default function ProductDetail() {
                             }
                           }}
                           disabled={outOfStock}
-                          className={`min-w-14 h-12 border-2 px-3 font-display font-bold text-sm transition-all ${
+                          aria-pressed={selectedSize === s}
+                          className={`interactive-highlight min-w-14 h-12 border-2 px-3 font-display font-bold text-sm transition-all ${
                             outOfStock
                               ? "border-site-border text-site-muted opacity-50 cursor-pointer line-through hover:border-amber-500 hover:text-amber-500 hover:opacity-80"
                               : selectedSize === s
@@ -610,12 +596,18 @@ export default function ProductDetail() {
 
             {/* Tabs */}
             <div className="mt-6">
-              <div className="flex border-b border-site-border overflow-x-auto">
+              <div
+                role="tablist"
+                aria-label="Product information"
+                className="flex border-b border-site-border overflow-x-auto"
+              >
                 {detailTabs.map((tab) => (
                   <button
                     key={tab}
+                    role="tab"
+                    aria-selected={activeTab === tab}
                     onClick={() => setActiveTab(tab)}
-                    className={`px-4 py-2.5 font-display font-bold uppercase text-xs tracking-widest capitalize whitespace-nowrap transition-colors border-b-2 -mb-px ${
+                    className={`interactive-highlight px-4 py-2.5 font-display font-bold uppercase text-xs tracking-widest capitalize whitespace-nowrap transition-colors border-b-2 -mb-px ${
                       activeTab === tab
                         ? "border-site-fg text-site-fg"
                         : "border-transparent text-site-muted hover:text-site-fg"
@@ -732,25 +724,25 @@ export default function ProductDetail() {
                         <span>Oversized</span>
                       </div>
                     </div>
-                    <div className="flex justify-between items-center mb-3">
+                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <p className="font-mono text-xs text-site-muted">
                         All measurements in inches
                       </p>
-                      <button
-                        onClick={() => setQuizOpen(true)}
-                        className="font-mono text-xs underline text-site-muted hover:text-site-fg transition-colors"
+                      <Link
+                        to={`/product/${product.id}/find-size`}
+                        className="self-start border border-site-border px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider text-site-muted transition-colors hover:border-site-fg hover:text-site-fg"
                       >
                         Find my size →
-                      </button>
+                      </Link>
                     </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full font-mono text-xs">
+                    <div className="overflow-x-auto border border-site-border">
+                      <table className="w-full min-w-[34rem] font-mono text-xs">
                         <thead>
                           <tr className="border-b border-site-border">
                             {["Size", "Chest", "Length", "Sleeve"].map((h) => (
                               <th
                                 key={h}
-                                className="py-2 pr-4 text-left text-site-muted font-normal"
+                                className="px-4 py-3 text-left text-site-muted font-normal"
                               >
                                 {h}
                               </th>
@@ -802,16 +794,16 @@ export default function ProductDetail() {
                                     : ""
                                 }
                               >
-                                <td className="py-2 pr-4 font-bold text-site-fg">
+                                <td className="px-4 py-3 font-bold text-site-fg">
                                   {row.size}
                                 </td>
-                                <td className="py-2 pr-4 text-site-muted">
+                                <td className="px-4 py-3 text-site-muted">
                                   {row.chest}
                                 </td>
-                                <td className="py-2 pr-4 text-site-muted">
+                                <td className="px-4 py-3 text-site-muted">
                                   {row.length}
                                 </td>
-                                <td className="py-2 text-site-muted">
+                                <td className="px-4 py-3 text-site-muted">
                                   {row.sleeve}
                                 </td>
                               </tr>
@@ -903,7 +895,7 @@ export default function ProductDetail() {
               {[
                 {
                   icon: "→",
-                  text: `Free shipping on orders over ${format(54)}`,
+                  text: `Free shipping on orders over ${format(3000)}`,
                 },
                 { icon: "↩", text: "Free returns within 30 days" },
                 { icon: "✓", text: "Ships in 2-3 business days" },
@@ -947,7 +939,7 @@ export default function ProductDetail() {
                 <ImageWithFallback
                   src={product.images[0]}
                   alt={product.name}
-                  className="w-full h-full object-cover grayscale"
+                  className="w-full h-full object-contain"
                 />
               </div>
               <p className="font-mono text-xs text-site-muted">
@@ -973,7 +965,7 @@ export default function ProductDetail() {
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
+                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                     />
                     {p.tag && (
                       <div className="absolute top-3 left-3 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-2 py-0.5">
@@ -1079,7 +1071,7 @@ export default function ProductDetail() {
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
+                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                     />
                     {p.tag && (
                       <div className="absolute top-2 left-2 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-1.5 py-0.5">
@@ -1123,7 +1115,7 @@ export default function ProductDetail() {
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-400"
+                      className="w-full h-full object-contain transition-transform duration-400"
                     />
                   </div>
                   <p className="font-display font-bold uppercase text-xs leading-tight line-clamp-2 text-site-fg">
@@ -1164,98 +1156,6 @@ export default function ProductDetail() {
                   ? "Details coming soon"
                   : "Out of stock"}
           </button>
-        </div>
-      )}
-
-      {/* Size quiz modal */}
-      {quizOpen && (
-        <SizeQuiz
-          category={product.category}
-          onResult={handleQuizResult}
-          onClose={() => setQuizOpen(false)}
-        />
-      )}
-
-      {/* Lightbox */}
-      {lightboxOpen && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center"
-          onClick={() => setLightboxOpen(false)}
-        >
-          <button
-            className="absolute top-4 right-4 text-white font-mono text-sm p-2 hover:bg-white/10 transition-colors"
-            onClick={() => setLightboxOpen(false)}
-          >
-            ESC ×
-          </button>
-
-          {/* Prev */}
-          {product.images.length > 1 && (
-            <button
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-white p-3 hover:bg-white/10 transition-colors"
-              onClick={(e) => {
-                e.stopPropagation()
-                setLightboxIdx(
-                  (i) =>
-                    (i - 1 + product.images.length) % product.images.length,
-                )
-              }}
-            >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                <path
-                  d="M13 4L7 10L13 16"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          )}
-
-          <ImageWithFallback
-            src={product.images[lightboxIdx]}
-            alt={product.name}
-            className="max-h-[90vh] max-w-[90vw] object-contain grayscale"
-            onClick={(e) => e.stopPropagation()}
-          />
-
-          {/* Next */}
-          {product.images.length > 1 && (
-            <button
-              className="absolute right-14 top-1/2 -translate-y-1/2 text-white p-3 hover:bg-white/10 transition-colors"
-              onClick={(e) => {
-                e.stopPropagation()
-                setLightboxIdx((i) => (i + 1) % product.images.length)
-              }}
-            >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                <path
-                  d="M7 4L13 10L7 16"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          )}
-
-          {/* Dots */}
-          {product.images.length > 1 && (
-            <div className="absolute bottom-4 flex gap-2">
-              {product.images.map((_, i) => (
-                <button
-                  key={i}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setLightboxIdx(i)
-                  }}
-                  className={`w-1.5 h-1.5 rounded-full transition-all ${
-                    i === lightboxIdx ? "bg-white" : "bg-white/30"
-                  }`}
-                />
-              ))}
-            </div>
-          )}
         </div>
       )}
     </div>

@@ -8,10 +8,14 @@ import {
   readAdminOrders,
   type AdminOrder,
   type OrderStatus,
+  type PaymentStatus,
 } from "../admin/orders"
 import { csvCell } from "../admin/csv"
+import SupplierProcurement from "../admin/SupplierProcurement"
+import AccountSettings from "../components/AccountSettings"
 
 import {
+  getDefaultProductOption,
   hydrateProductCatalog,
   PRODUCTS,
   SERIES_LIST,
@@ -39,6 +43,13 @@ const ORDER_STATUSES: OrderStatus[] = [
   "cancelled",
 ]
 
+const PAYMENT_STATUSES: PaymentStatus[] = [
+  "pending",
+  "paid",
+  "failed",
+  "refunded",
+]
+
 const ORDER_PAGE_SIZE = 25
 
 const NAV_ITEMS = [
@@ -48,7 +59,13 @@ const NAV_ITEMS = [
 
   { label: "Inventory", target: "inventory" },
 
+  { label: "Suppliers", target: "suppliers" },
+
   { label: "Sales", target: "sales" },
+
+  { label: "BI & Accounting", target: "bi-analytics" },
+
+  { label: "Account", target: "account" },
 ]
 
 function formatCurrency(value: number, currency = "USD") {
@@ -118,7 +135,12 @@ export default function AdminDashboard() {
 
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({})
 
+  const [selectedInventoryVariants, setSelectedInventoryVariants] =
+    useState<Record<number, Size>>({})
+
   const [inventoryQuery, setInventoryQuery] = useState("")
+
+  const [inventorySeriesFilter, setInventorySeriesFilter] = useState("all")
 
   const [query, setQuery] = useState("")
 
@@ -137,6 +159,40 @@ export default function AdminDashboard() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   const [toast, setToast] = useState("")
+
+  const [biLoading, setBiLoading] = useState(true)
+  const [biError, setBiError] = useState("")
+  const [biHealthCounts, setBiHealthCounts] = useState<Record<string, number>>(
+    {},
+  )
+  const [biInventoryRows, setBiInventoryRows] = useState(0)
+  const [biRestockRows, setBiRestockRows] = useState<{
+    product_name: string
+    product_variant: string
+    warehouse_name: string
+    quantity_on_hand: number
+    recommended_restock_units: number
+  }[]>([])
+  const [biTrialBalance, setBiTrialBalance] = useState<{
+    account_code: string
+    account_name: string
+    account_type: string
+    total_debits_php: number
+    total_credits_php: number
+    ending_balance_php: number
+  }[]>([])
+  const [biProfitTotals, setBiProfitTotals] = useState<{
+    netRevenuePhp: number
+    operatingProfitPhp: number
+    daysCount: number
+    firstDate: string | null
+    lastDate: string | null
+  } | null>(null)
+  const [biSalesTotals, setBiSalesTotals] = useState<{
+    units: number
+    netRevenuePhp: number
+    latestMonth: string | null
+  } | null>(null)
 
   const ordersRequestId = useRef(0)
 
@@ -218,6 +274,121 @@ export default function AdminDashboard() {
   }, [refreshOrders])
 
   useEffect(() => {
+    const target = NAV_ITEMS.find((item) => item.label === activeNav)?.target
+    if (!target) return
+
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches
+    document
+      .getElementById(target)
+      ?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" })
+  }, [activeNav])
+
+  const loadBiAnalytics = useCallback(async () => {
+    setBiLoading(true)
+    setBiError("")
+    try {
+      const client = getSupabaseClient()
+      const [healthRes, restockRes, trialRes, profitRes, salesRes] =
+        await Promise.all([
+          client
+            .from("analytics_v_inventory_health")
+            .select("inventory_health"),
+          client
+            .from("analytics_v_restock_recommendations")
+            .select(
+              "product_name, product_variant, warehouse_name, quantity_on_hand, recommended_restock_units",
+            )
+            .gt("recommended_restock_units", 0)
+            .order("recommended_restock_units", { ascending: false })
+            .limit(10),
+          client
+            .from("analytics_v_trial_balance")
+            .select(
+              "account_code, account_name, account_type, total_debits_php, total_credits_php, ending_balance_php",
+            )
+            .order("account_code"),
+          client
+            .from("analytics_v_profit_daily")
+            .select(
+              "date_key, net_revenue_after_refunds_php, operating_profit_php",
+            ),
+          client
+            .from("analytics_v_sales_monthly")
+            .select(
+              "month_start, units_sold, net_revenue_php, data_classification",
+            )
+            .order("month_start", { ascending: true }),
+        ])
+
+      if (healthRes.error) throw healthRes.error
+      if (restockRes.error) throw restockRes.error
+      if (trialRes.error) throw trialRes.error
+      if (profitRes.error) throw profitRes.error
+      if (salesRes.error) throw salesRes.error
+
+      const counts: Record<string, number> = {}
+      for (const row of healthRes.data ?? []) {
+        const key = String(row.inventory_health ?? "unknown")
+        counts[key] = (counts[key] ?? 0) + 1
+      }
+      setBiHealthCounts(counts)
+      setBiInventoryRows(healthRes.data?.length ?? 0)
+      setBiRestockRows(restockRes.data ?? [])
+      setBiTrialBalance(trialRes.data ?? [])
+
+      let netRevenuePhp = 0
+      let operatingProfitPhp = 0
+      const profitRows = profitRes.data ?? []
+      const profitDates = profitRows
+        .map((row) => row.date_key)
+        .filter((value): value is string => typeof value === "string")
+        .sort()
+      for (const row of profitRows) {
+        netRevenuePhp += Number(row.net_revenue_after_refunds_php ?? 0)
+        operatingProfitPhp += Number(row.operating_profit_php ?? 0)
+      }
+      setBiProfitTotals({
+        netRevenuePhp,
+        operatingProfitPhp,
+        daysCount: profitRows.length,
+        firstDate: profitDates[0] ?? null,
+        lastDate: profitDates.at(-1) ?? null,
+      })
+
+      const salesRows = salesRes.data ?? []
+      const salesMonths = salesRows
+        .map((row) => row.month_start)
+        .filter((value): value is string => typeof value === "string")
+        .sort()
+      setBiSalesTotals({
+        units: salesRows.reduce(
+          (sum, row) => sum + Number(row.units_sold ?? 0),
+          0,
+        ),
+        netRevenuePhp: salesRows.reduce(
+          (sum, row) => sum + Number(row.net_revenue_php ?? 0),
+          0,
+        ),
+        latestMonth: salesMonths.at(-1) ?? null,
+      })
+    } catch (error) {
+      setBiError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load BI & accounting views.",
+      )
+    } finally {
+      setBiLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadBiAnalytics()
+  }, [loadBiAnalytics])
+
+  useEffect(() => {
     if (!toast) return
 
     const timer = window.setTimeout(() => setToast(""), 3000)
@@ -230,7 +401,6 @@ export default function AdminDashboard() {
   }, [query, statusFilter, paymentFilter, dateFrom, dateTo])
 
   const now = new Date()
-
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
 
   const currentMonthOrders = summaryOrders.filter(
@@ -238,13 +408,10 @@ export default function AdminDashboard() {
   )
 
   const revenueByCurrency = currentMonthOrders
-
     .filter((order) => order.paymentStatus === "paid")
-
     .reduce((totals, order) => {
       totals.set(
         order.currency,
-
         (totals.get(order.currency) ?? 0) + order.total,
       )
 
@@ -292,23 +459,16 @@ export default function AdminDashboard() {
     .filter((variant) => variant.count <= 5)
     .sort((left, right) => left.count - right.count)
     .slice(0, 6)
-  const inventoryVariants = inventory
-    .flatMap(({ product }) =>
-      product.sizes.map((size) => ({
-        product,
-        size,
-        stockKey: `${product.id}-${size}`,
-      })),
-    )
-    .filter(({ product, size }) => {
-      const needle = inventoryQuery.trim().toLowerCase()
-      return (
-        !needle ||
+  const inventoryProducts = inventory.filter(({ product }) => {
+    const needle = inventoryQuery.trim().toLowerCase()
+    return (
+      (inventorySeriesFilter === "all" ||
+        product.seriesSlug === inventorySeriesFilter) &&
+      (!needle ||
         product.name.toLowerCase().includes(needle) ||
-        product.series.toLowerCase().includes(needle) ||
-        size.toLowerCase().includes(needle)
-      )
-    })
+        product.series.toLowerCase().includes(needle))
+    )
+  })
 
   const filteredOrders = orders
   const visibleOrders = orders
@@ -348,21 +508,10 @@ export default function AdminDashboard() {
 
     ...recentDailySales.map((day) => day.paidOrders),
   )
-
-  const navigateToSection = (label: string, target: string) => {
+  const navigateToSection = (label: string) => {
     setActiveNav(label)
 
     setMobileNavOpen(false)
-
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches
-
-    document
-
-      .getElementById(target)
-
-      ?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" })
   }
 
   const handleSignOut = async () => {
@@ -376,6 +525,41 @@ export default function AdminDashboard() {
           ? error.message
           : "Unable to sign out. Try again.",
       )
+    }
+  }
+
+  const updatePaymentStatus = async (
+    order: AdminOrder,
+    paymentStatus: PaymentStatus,
+  ) => {
+    setSavingOrderId(order.id)
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("orders")
+        .update({ payment_status: paymentStatus })
+        .eq("id", order.id)
+        .select("id")
+        .maybeSingle()
+
+      if (error) throw error
+      if (!data)
+        throw new Error("The order was not found or could not be updated.")
+
+      setOrders((current) =>
+        current.map((item) =>
+          item.id === order.id ? { ...item, paymentStatus } : item,
+        ),
+      )
+      void refreshOrders()
+      setToast(`${order.orderNumber} payment marked ${paymentStatus}.`)
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to update payment status.",
+      )
+    } finally {
+      setSavingOrderId(null)
     }
   }
 
@@ -406,11 +590,6 @@ export default function AdminDashboard() {
         throw new Error("The order was not found or could not be updated.")
 
       setOrders((current) =>
-        current.map((item) =>
-          item.id === order.id ? { ...item, status } : item,
-        ),
-      )
-      setSummaryOrders((current) =>
         current.map((item) =>
           item.id === order.id ? { ...item, status } : item,
         ),
@@ -446,7 +625,7 @@ export default function AdminDashboard() {
     const rawValue = stockDrafts[stockKey] ?? String(product.stock[size] ?? 0)
     const stock = Number(rawValue)
 
-    if (!Number.isSafeInteger(stock) || stock < 0) {
+    if (rawValue.trim() === "" || !Number.isSafeInteger(stock) || stock < 0) {
       setToast("Enter a whole number of zero or more for stock.")
       return
     }
@@ -528,7 +707,7 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f2f1ed] text-[#111]">
+    <div className="admin-dashboard flex h-screen flex-col overflow-hidden bg-[#f2f1ed] text-[#111]">
       {toast && (
         <div
           className="fixed bottom-5 right-5 z-[70] max-w-sm border border-white/20 bg-black px-5 py-4 text-white shadow-2xl"
@@ -567,11 +746,14 @@ export default function AdminDashboard() {
             Supabase connected
           </p>
         </div>
-        <nav className="flex-1 px-3" aria-label="Admin sections">
+        <nav
+          className="min-h-0 flex-1 overflow-y-auto px-3"
+          aria-label="Admin sections"
+        >
           {NAV_ITEMS.map((item) => (
             <button
               key={item.label}
-              onClick={() => navigateToSection(item.label, item.target)}
+              onClick={() => navigateToSection(item.label)}
               className={`mb-1 w-full px-3 py-3 text-left font-display text-sm font-bold uppercase tracking-wider transition-colors ${
                 activeNav === item.label
                   ? "bg-white text-black"
@@ -603,8 +785,8 @@ export default function AdminDashboard() {
         />
       )}
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-20 items-center border-b border-black/10 bg-[#f2f1ed]/95 px-5 backdrop-blur-sm sm:px-8">
+      <div className="flex min-h-0 flex-1 flex-col lg:pl-64">
+        <header className="sticky top-0 z-20 flex h-20 shrink-0 items-center border-b border-black/10 bg-[#f2f1ed]/95 px-5 backdrop-blur-sm sm:px-8">
           <button
             className="mr-4 font-mono text-sm lg:hidden"
             onClick={() => setMobileNavOpen(true)}
@@ -621,6 +803,26 @@ export default function AdminDashboard() {
             </h1>
           </div>
           <div className="ml-auto flex items-center gap-3">
+            <label className="sr-only" htmlFor="admin-section-jump">
+              Jump to dashboard section
+            </label>
+            <select
+              id="admin-section-jump"
+              value={activeNav}
+              onChange={(event) => {
+                const item = NAV_ITEMS.find(
+                  (navItem) => navItem.label === event.target.value,
+                )
+                if (item) navigateToSection(item.label)
+              }}
+              className="hidden w-28 border border-black/20 bg-transparent px-2 py-2.5 font-mono text-[0.65rem] uppercase sm:block sm:w-44 sm:px-3"
+            >
+              {NAV_ITEMS.map((item) => (
+                <option key={item.target} value={item.label}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
             <button
               onClick={() => void refreshOrders()}
               disabled={refreshing}
@@ -637,8 +839,13 @@ export default function AdminDashboard() {
           </div>
         </header>
 
-        <main className="space-y-10 p-5 sm:p-8">
-          <section id="overview" className="scroll-mt-24">
+        <main className="admin-dashboard-main flex min-h-0 flex-1 flex-col overflow-y-auto p-5 sm:p-8">
+          <section
+            id="overview"
+            className={`${
+              activeNav === "Overview" ? "" : "hidden"
+            } scroll-mt-24`}
+          >
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-black/45">
               {new Intl.DateTimeFormat(undefined, {
                 weekday: "long",
@@ -699,7 +906,9 @@ export default function AdminDashboard() {
 
           <section
             id="orders"
-            className="scroll-mt-24 border border-black/15 bg-white/45"
+            className={`${
+              activeNav === "Orders" ? "" : "hidden"
+            } scroll-mt-24 border border-black/15 bg-white/45`}
           >
             <div className="flex flex-col justify-between gap-3 border-b border-black/10 p-5 sm:flex-row sm:items-center sm:p-6">
               <div>
@@ -795,7 +1004,7 @@ export default function AdminDashboard() {
                 </button>
               </div>
             )}
-            <div className="overflow-x-auto">
+            <div className="max-h-[34rem] overflow-auto">
               <table className="w-full min-w-[58rem] text-left">
                 <thead>
                   <tr className="border-b border-black/10 font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
@@ -863,7 +1072,28 @@ export default function AdminDashboard() {
                         {formatCurrency(order.total, order.currency)}
                       </td>
                       <td className="px-5 py-4 font-mono text-xs uppercase">
-                        <p>{order.paymentStatus}</p>
+                        <label>
+                          <span className="sr-only">
+                            Update payment status for {order.orderNumber}
+                          </span>
+                          <select
+                            value={order.paymentStatus}
+                            disabled={savingOrderId === order.id}
+                            onChange={(event) =>
+                              void updatePaymentStatus(
+                                order,
+                                event.target.value as PaymentStatus,
+                              )
+                            }
+                            className="border border-black/15 bg-transparent px-2 py-1 font-mono text-[0.65rem] uppercase outline-none hover:border-black disabled:opacity-50"
+                          >
+                            {PAYMENT_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {status}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                         <p className="mt-1 text-[0.6rem] text-black/50">
                           {order.paymentMethod}
                         </p>
@@ -977,7 +1207,12 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          <section id="inventory" className="scroll-mt-24">
+          <section
+            id="inventory"
+            className={`${
+              activeNav === "Inventory" ? "" : "hidden"
+            } scroll-mt-24`}
+          >
             <div className="mb-4">
               <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
                 Live catalog inventory
@@ -994,12 +1229,12 @@ export default function AdminDashboard() {
                       LOXADA A.C.M. anime archive
                     </p>
                     <h3 className="mt-1 font-display text-xl font-black uppercase">
-                      {PRODUCTS.length} product concepts
+                      {PRODUCTS.length} catalog products
                     </h3>
                     <p className="mt-2 max-w-xl text-sm leading-6 text-black/55">
-                      Ten series with five products each. Listing specifications
-                      are concept previews; confirm licensing, final production,
-                      and supplier inventory before a commercial launch.
+                      Ten series with five products each. Review product
+                      specifications, supplier inventory, and final production
+                      details before a commercial launch.
                     </p>
                   </div>
                   <Link
@@ -1069,15 +1304,30 @@ export default function AdminDashboard() {
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <label>
-                      <span className="sr-only">
-                        Search products, series, or variants
-                      </span>
+                      <span className="sr-only">Filter products by series</span>
+                      <select
+                        value={inventorySeriesFilter}
+                        onChange={(event) =>
+                          setInventorySeriesFilter(event.target.value)
+                        }
+                        className="w-full border border-black/15 bg-[#f2f1ed] px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-black focus-visible:ring-1 focus-visible:ring-black sm:w-48"
+                      >
+                        <option value="all">All series</option>
+                        {SERIES_LIST.map((series) => (
+                          <option key={series.slug} value={series.slug}>
+                            {series.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="sr-only">Search products</span>
                       <input
                         value={inventoryQuery}
                         onChange={(event) =>
                           setInventoryQuery(event.target.value)
                         }
-                        placeholder="Search inventory"
+                        placeholder="Search products"
                         className="w-full border border-black/15 bg-transparent px-3 py-2 font-mono text-xs outline-none placeholder:text-black/40 focus:border-black sm:w-64"
                       />
                     </label>
@@ -1091,8 +1341,15 @@ export default function AdminDashboard() {
                     </button>
                   </div>
                 </div>
-                <div className="max-h-[34rem] overflow-auto">
-                  <table className="w-full min-w-[42rem] text-left">
+                <p
+                  className="px-5 pb-3 font-mono text-[0.65rem] text-black/50 sm:px-6"
+                  aria-live="polite"
+                >
+                  Showing {inventoryProducts.length} of {PRODUCTS.length}{" "}
+                  products
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[48rem] text-left">
                     <thead className="sticky top-0 bg-[#f2f1ed]">
                       <tr className="border-y border-black/10 font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
                         <th className="px-5 py-3 font-normal">Product</th>
@@ -1102,30 +1359,71 @@ export default function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody>
-                      {inventoryVariants.map(({ product, size, stockKey }) => {
+                      {inventoryProducts.map(({ product, count }) => {
+                        const size =
+                          selectedInventoryVariants[product.id] ??
+                          getDefaultProductOption(product)
+                        const stockKey = `${product.id}-${size}`
                         const currentStock = product.stock[size] ?? 0
                         const draft =
                           stockDrafts[stockKey] ?? String(currentStock)
                         const quantity = Number(draft)
                         const isValid =
-                          Number.isSafeInteger(quantity) && quantity >= 0
+                          draft.trim() !== "" &&
+                          Number.isSafeInteger(quantity) &&
+                          quantity >= 0
                         const changed = draft !== String(currentStock)
 
                         return (
                           <tr
-                            key={stockKey}
-                            className="border-b border-black/10 text-sm last:border-0"
+                            key={product.id}
+                            className="border-b border-black/10 text-sm last:border-0 transition-colors hover:bg-white/50"
                           >
                             <td className="px-5 py-3">
-                              <p className="font-display font-bold uppercase">
-                                {product.name}
-                              </p>
-                              <p className="font-mono text-[0.65rem] text-black/50">
-                                {product.series}
-                              </p>
+                              <div className="flex items-center gap-3">
+                                <ImageWithFallback
+                                  src={product.images[0]}
+                                  alt=""
+                                  className="h-12 w-10 shrink-0 bg-black/5 object-contain"
+                                  loading="lazy"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-display font-bold uppercase">
+                                    {product.name}
+                                  </p>
+                                  <p className="font-mono text-[0.65rem] text-black/50">
+                                    {product.series} · {count} total units
+                                  </p>
+                                </div>
+                              </div>
                             </td>
-                            <td className="px-5 py-3 font-mono text-xs">
-                              {size}
+                            <td className="px-5 py-3">
+                              <label>
+                                <span className="sr-only">
+                                  Variant for {product.name}
+                                </span>
+                                <select
+                                  value={size}
+                                  onChange={(event) => {
+                                    const nextSize = product.sizes.find(
+                                      (option) => option === event.target.value,
+                                    )
+                                    if (!nextSize) return
+                                    setSelectedInventoryVariants((current) => ({
+                                      ...current,
+                                      [product.id]: nextSize,
+                                    }))
+                                  }}
+                                  className="w-full min-w-40 border border-black/15 bg-white/70 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-black focus-visible:ring-1 focus-visible:ring-black"
+                                >
+                                  {product.sizes.map((option) => (
+                                    <option key={option} value={option}>
+                                      {option} · {product.stock[option] ?? 0} in
+                                      stock
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
                             </td>
                             <td className="px-5 py-3">
                               <label>
@@ -1138,19 +1436,26 @@ export default function AdminDashboard() {
                                   step="1"
                                   inputMode="numeric"
                                   value={draft}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault()
+                                      void saveVariantStock(product, size)
+                                    }
+                                  }}
                                   onChange={(event) =>
                                     setStockDrafts((current) => ({
                                       ...current,
                                       [stockKey]: event.target.value,
                                     }))
                                   }
-                                  className="w-24 border border-black/15 bg-transparent px-2 py-1.5 font-mono text-xs outline-none focus:border-black"
+                                  className="w-24 border border-black/15 bg-transparent px-3 py-2 font-mono text-sm outline-none transition-colors focus:border-black focus-visible:ring-1 focus-visible:ring-black"
                                 />
                               </label>
                             </td>
                             <td className="px-5 py-3">
                               <button
                                 type="button"
+                                aria-label={`Save stock for ${product.name}, ${size}`}
                                 disabled={
                                   !changed ||
                                   !isValid ||
@@ -1159,7 +1464,7 @@ export default function AdminDashboard() {
                                 onClick={() =>
                                   void saveVariantStock(product, size)
                                 }
-                                className="border border-black/20 px-3 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider transition-colors hover:bg-black hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                className="min-w-24 border border-black/20 px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider transition-colors hover:bg-black hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 {savingStockKey === stockKey
                                   ? "Saving…"
@@ -1169,13 +1474,13 @@ export default function AdminDashboard() {
                           </tr>
                         )
                       })}
-                      {inventoryVariants.length === 0 && (
+                      {inventoryProducts.length === 0 && (
                         <tr>
                           <td
                             colSpan={4}
                             className="px-5 py-10 text-center font-mono text-xs text-black/55"
                           >
-                            No inventory variants match that search.
+                            No products match that search.
                           </td>
                         </tr>
                       )}
@@ -1186,9 +1491,19 @@ export default function AdminDashboard() {
             </article>
           </section>
 
+          <div className={activeNav === "Suppliers" ? "" : "hidden"}>
+            <SupplierProcurement />
+          </div>
+
+          <div className={activeNav === "Account" ? "" : "hidden"}>
+            <AccountSettings />
+          </div>
+
           <section
             id="sales"
-            className="scroll-mt-24 border border-black/15 bg-white/45 p-5 sm:p-6"
+            className={`${
+              activeNav === "Sales" ? "" : "hidden"
+            } scroll-mt-24 border border-black/15 bg-white/45 p-5 sm:p-6`}
           >
             <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
               Recorded paid orders only · last 14 days
@@ -1227,10 +1542,213 @@ export default function AdminDashboard() {
             </p>
           </section>
 
-          <footer className="border-t border-black/10 pt-5 font-mono text-[0.65rem] leading-5 text-black/55">
-            Orders and inventory are read from Supabase. Payment processing,
-            customer analytics, suppliers, and purchase orders are not
-            configured.
+          <section
+            id="bi-analytics"
+            className={`${
+              activeNav === "BI & Accounting" ? "" : "hidden"
+            } scroll-mt-24 space-y-6 border border-black/15 bg-white/45 p-5 sm:p-6`}
+          >
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
+                  Simulated BI &amp; Management Ledger · Supabase Views
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-black uppercase">
+                  BI &amp; Accounting
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={biLoading}
+                onClick={() => void loadBiAnalytics()}
+                className="self-start border border-black/20 px-4 py-2 font-mono text-xs uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-50"
+              >
+                {biLoading ? "Loading…" : "Refresh BI"}
+              </button>
+            </div>
+
+            {biError && (
+              <p
+                role="alert"
+                className="border-l-2 border-red-700 px-4 py-3 font-mono text-xs text-red-800"
+              >
+                {biError}
+              </p>
+            )}
+
+            <div className="grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-5">
+              <article className="border-b border-r border-black/15 p-4">
+                <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                  Simulated Net Revenue
+                </p>
+                <p className="mt-3 font-display text-2xl font-black">
+                  {formatCurrency(biProfitTotals?.netRevenuePhp ?? 0, "PHP")}
+                </p>
+                <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
+                  {biProfitTotals?.daysCount
+                    ? `${biProfitTotals.daysCount} modeled profit days`
+                    : "No modeled profit rows"}
+                </p>
+              </article>
+              <article className="border-b border-r border-black/15 p-4">
+                <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                  Simulated Operating Profit
+                </p>
+                <p className="mt-3 font-display text-2xl font-black">
+                  {formatCurrency(
+                    biProfitTotals?.operatingProfitPhp ?? 0,
+                    "PHP",
+                  )}
+                </p>
+                <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
+                  Revenue less refunds, COGS, and modeled expenses
+                </p>
+              </article>
+              <article className="border-b border-r border-black/15 p-4">
+                <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                  Simulated Units Sold
+                </p>
+                <p className="mt-3 font-display text-2xl font-black">
+                  {(biSalesTotals?.units ?? 0).toLocaleString()}
+                </p>
+                <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
+                  {biSalesTotals?.latestMonth
+                    ? `Latest modeled month: ${biSalesTotals.latestMonth.slice(0, 7)}`
+                    : "No modeled sales rows"}
+                </p>
+              </article>
+              <article className="border-b border-r border-black/15 p-4">
+                <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                  Inventory Health ({biInventoryRows} variants/warehouses)
+                </p>
+                <p className="mt-3 font-mono text-xs leading-6">
+                  Healthy: {biHealthCounts.healthy ?? 0} · Reorder:{" "}
+                  {biHealthCounts.reorder ?? 0} · Stockout:{" "}
+                  {biHealthCounts.stockout ?? 0} · Excess:{" "}
+                  {biHealthCounts.excess ?? 0}
+                </p>
+              </article>
+              <article className="border-b border-r border-black/15 p-4">
+                <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                  Trial Balance (Debits = Credits)
+                </p>
+                <p className="mt-3 font-display text-2xl font-black">
+                  {biTrialBalance.length
+                    ? formatCurrency(
+                        biTrialBalance.reduce(
+                          (sum, row) => sum + Number(row.total_debits_php ?? 0),
+                          0,
+                        ),
+                        "PHP",
+                      )
+                    : "Not configured"}
+                </p>
+                <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
+                  {biTrialBalance.length
+                    ? "Ledger total from configured chart accounts"
+                    : "No chart of accounts is currently loaded"}
+                </p>
+              </article>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="border border-black/10">
+                <div className="border-b border-black/10 px-4 py-3">
+                  <h3 className="font-display text-sm font-bold uppercase">
+                    Top Restock Recommendations
+                  </h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead>
+                      <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
+                        <th className="px-4 py-2 font-normal">Product</th>
+                        <th className="px-4 py-2 font-normal">Warehouse</th>
+                        <th className="px-4 py-2 font-normal">On Hand</th>
+                        <th className="px-4 py-2 font-normal">Restock</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {biRestockRows.map((row, idx) => (
+                        <tr
+                          key={`${row.product_name}-${row.product_variant}-${idx}`}
+                          className="border-b border-black/10 last:border-0"
+                        >
+                          <td className="px-4 py-2">
+                            {row.product_name} ({row.product_variant})
+                          </td>
+                          <td className="px-4 py-2">{row.warehouse_name}</td>
+                          <td className="px-4 py-2">{row.quantity_on_hand}</td>
+                          <td className="px-4 py-2 font-bold">
+                            +{row.recommended_restock_units}
+                          </td>
+                        </tr>
+                      ))}
+                      {!biLoading && biRestockRows.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            className="px-4 py-6 text-center text-black/50"
+                          >
+                            No restock recommendations loaded.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="border border-black/10">
+                <div className="border-b border-black/10 px-4 py-3">
+                  <h3 className="font-display text-sm font-bold uppercase">
+                    Simulated Trial Balance ({biTrialBalance.length} accounts)
+                  </h3>
+                </div>
+                <div className="max-h-72 overflow-auto">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="sticky top-0 bg-[#f2f1ed]">
+                      <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
+                        <th className="px-4 py-2 font-normal">Account</th>
+                        <th className="px-4 py-2 font-normal">Type</th>
+                        <th className="px-4 py-2 font-normal">Ending (PHP)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {biTrialBalance.map((row) => (
+                        <tr
+                          key={row.account_code}
+                          className="border-b border-black/10 last:border-0"
+                        >
+                          <td className="px-4 py-2">
+                            {row.account_code} · {row.account_name}
+                          </td>
+                          <td className="px-4 py-2 uppercase text-black/55">
+                            {row.account_type}
+                          </td>
+                          <td className="px-4 py-2">
+                            {formatCurrency(
+                              Number(row.ending_balance_php ?? 0),
+                              "PHP",
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <footer className="mt-auto flex justify-end border-t border-black/10 pt-5">
+            <button
+              type="button"
+              onClick={() => navigateToSection("Overview")}
+              className="self-start border border-black/20 px-4 py-2 font-mono text-[0.65rem] uppercase tracking-wider transition-colors hover:bg-black hover:text-white sm:self-auto"
+            >
+              Back to top ↑
+            </button>
           </footer>
         </main>
       </div>

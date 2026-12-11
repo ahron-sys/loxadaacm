@@ -13,7 +13,7 @@ export default function CartDrawer() {
   const closeRef = useRef(close)
   const bundle = getBundleDiscount(items)
   const discount = bundle?.amount ?? 0
-  const shipping = subtotal > 54 ? 0 : 8
+  const shipping = subtotal > 3000 ? 0 : 150
   const total = subtotal - discount + shipping
 
   useEffect(() => {

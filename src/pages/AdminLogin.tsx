@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router"
 import { getSupabaseClient } from "../lib/supabase"
 import { readProfile } from "../lib/profiles"
 import useDocumentMetadata from "../hooks/useDocumentMetadata"
+import PasswordInput from "../components/PasswordInput"
+import PasswordResetForm from "../components/PasswordResetForm"
 
 export default function AdminLogin() {
   useDocumentMetadata()
@@ -11,6 +13,7 @@ export default function AdminLogin() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [resettingPassword, setResettingPassword] = useState(false)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -118,67 +121,92 @@ export default function AdminLogin() {
               Restricted access
             </p>
             <h2 className="font-display text-5xl font-black uppercase leading-none sm:text-6xl">
-              Manager login
+              {resettingPassword ? "Reset password" : "Manager login"}
             </h2>
             <p className="mt-4 text-sm text-white/45">
-              Sign in to the LOXADA A.C.M. operations dashboard.
+              {resettingPassword
+                ? "We’ll email you a secure link to choose a new password."
+                : "Sign in to the LOXADA A.C.M. operations dashboard."}
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <label className="block">
-              <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-[0.2em] text-white/50">
-                Email address
-              </span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value)
+          {resettingPassword ? (
+            <PasswordResetForm
+              dark
+              initialEmail={email}
+              onBack={() => setResettingPassword(false)}
+            />
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <label className="block">
+                <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-[0.2em] text-white/50">
+                  Email address
+                </span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value)
+                    setError("")
+                  }}
+                  autoComplete="username"
+                  className="w-full border border-white/20 bg-transparent px-4 py-4 font-mono text-sm text-white outline-none transition-colors placeholder:text-white/20 focus:border-white focus-visible:ring-1 focus-visible:ring-white"
+                  placeholder="you@example.com"
+                  required
+                />
+              </label>
+
+              <div>
+                <label
+                  htmlFor="manager-login-password"
+                  className="mb-2 block font-mono text-[0.65rem] uppercase tracking-[0.2em] text-white/50"
+                >
+                  Password
+                </label>
+                <PasswordInput
+                  id="manager-login-password"
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    setError("")
+                  }}
+                  autoComplete="current-password"
+                  dark
+                  className="w-full border border-white/20 bg-transparent px-4 py-4 font-mono text-sm text-white outline-none transition-colors placeholder:text-white/20 focus:border-white focus-visible:ring-1 focus-visible:ring-white"
+                  placeholder="Enter password"
+                  required
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setResettingPassword(true)
                   setError("")
                 }}
-                autoComplete="username"
-                className="w-full border border-white/20 bg-transparent px-4 py-4 font-mono text-sm text-white outline-none transition-colors placeholder:text-white/20 focus:border-white"
-                placeholder="you@example.com"
-                required
-              />
-            </label>
-
-            <label className="block">
-              <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-[0.2em] text-white/50">
-                Password
-              </span>
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value)
-                  setError("")
-                }}
-                autoComplete="current-password"
-                className="w-full border border-white/20 bg-transparent px-4 py-4 font-mono text-sm text-white outline-none transition-colors placeholder:text-white/20 focus:border-white"
-                placeholder="Enter password"
-                required
-              />
-            </label>
-
-            {error && (
-              <p
-                role="alert"
-                className="border-l-2 border-white bg-white/5 px-4 py-3 font-mono text-xs leading-5 text-white/70"
+                className="font-mono text-xs text-white/55 underline underline-offset-4 transition-colors hover:text-white"
               >
-                {error}
-              </p>
-            )}
+                Forgot password?
+              </button>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-primary w-full bg-white px-6 py-4 font-display text-sm font-bold uppercase tracking-[0.18em] text-black transition-colors hover:bg-white/85"
-            >
-              {submitting ? "Signing in…" : "Enter dashboard →"}
-            </button>
-          </form>
+              {error && (
+                <p
+                  role="alert"
+                  className="border-l-2 border-white bg-white/5 px-4 py-3 font-mono text-xs leading-5 text-white/70"
+                >
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="btn-primary w-full bg-white px-6 py-4 font-display text-sm font-bold uppercase tracking-[0.18em] text-black transition-colors hover:bg-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-wait disabled:opacity-60"
+              >
+                {submitting ? "Signing in…" : "Enter dashboard →"}
+              </button>
+            </form>
+          )}
 
           <div className="mt-8 border border-dashed border-white/15 p-4">
             <div className="mb-3 flex items-center gap-2">

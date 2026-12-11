@@ -7,10 +7,11 @@ import {
 } from "react"
 import { readStorage, writeStorage } from "../utils/storage"
 
-type Theme = "light" | "dark"
+export type Theme = "light" | "dark"
 
 interface ThemeContextValue {
   theme: Theme
+  setTheme: (theme: Theme) => void
   toggle: () => void
 }
 
@@ -32,7 +33,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const toggle = () => setTheme((t) => (t === "light" ? "dark" : "light"))
 
   return (
-    <ThemeContext.Provider value={{ theme, toggle }}>
+    <ThemeContext.Provider value={{ theme, setTheme, toggle }}>
       {children}
     </ThemeContext.Provider>
   )

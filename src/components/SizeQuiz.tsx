@@ -5,6 +5,7 @@ interface SizeQuizProps {
   onResult: (size: Size) => void
   onClose: () => void
   category: string
+  presentation?: "modal" | "page"
 }
 
 type HeightRange = "under163" | "163to175" | "175to185" | "over185"
@@ -33,6 +34,7 @@ export default function SizeQuiz({
   onResult,
   onClose,
   category,
+  presentation = "modal",
 }: SizeQuizProps) {
   const [step, setStep] = useState<1 | 2 | 3 | "result">(1)
   const [height, setHeight] = useState<HeightRange | null>(null)
@@ -71,19 +73,39 @@ export default function SizeQuiz({
   ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      role={presentation === "modal" ? "dialog" : "region"}
+      aria-modal={presentation === "modal" ? true : undefined}
+      aria-labelledby="size-finder-title"
+      className={
+        presentation === "modal"
+          ? "fixed inset-0 z-[80] flex items-center justify-center p-4 sm:p-8"
+          : "w-full"
+      }
+    >
+      {presentation === "modal" && (
+        <div
+          className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+          onClick={onClose}
+        />
+      )}
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <div className="relative bg-site-bg border border-site-border w-full max-w-md shadow-2xl animate-fade-up">
+        className={
+          presentation === "modal"
+            ? "relative max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto border border-[#d0cfc8] bg-[#f5f4f0] text-[#111] shadow-2xl animate-fade-up sm:max-h-[calc(100vh-4rem)]"
+            : "relative w-full bg-[#f5f4f0] text-[#111]"
+        }
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-site-border">
+        <div className="flex items-center justify-between border-b border-[#d0cfc8] px-6 py-5">
           <div>
-            <h2 className="font-display font-black uppercase text-2xl text-site-fg">
+            <h2
+              id="size-finder-title"
+              className="font-display text-2xl font-black uppercase text-[#111]"
+            >
               Size Finder
             </h2>
-            <p className="font-mono text-xs text-site-muted">
+            <p className="font-mono text-xs text-[#666660]">
               {step === "result"
                 ? "Your recommendation"
                 : `Step ${step} of 3 — ${["", "Height", "Weight", "Fit preference"][(step as number)] || ""}`}
@@ -91,7 +113,8 @@ export default function SizeQuiz({
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center hover:bg-site-overlay transition-colors text-site-muted hover:text-site-fg font-mono"
+            aria-label="Close size finder"
+            className="flex h-10 w-10 items-center justify-center border border-[#d0cfc8] font-mono text-lg text-[#666660] transition-colors hover:border-[#111] hover:bg-[#111] hover:text-white"
           >
             ×
           </button>
@@ -99,9 +122,9 @@ export default function SizeQuiz({
 
         {/* Progress bar */}
         {step !== "result" && (
-          <div className="h-0.5 bg-site-border">
+          <div className="h-0.5 bg-[#d0cfc8]">
             <div
-              className="h-full bg-site-fg transition-all duration-400"
+              className="h-full bg-[#111] transition-all duration-400"
               style={{ width: `${(Number(step) / 3) * 100}%` }}
             />
           </div>
@@ -110,7 +133,7 @@ export default function SizeQuiz({
         <div className="p-6">
           {step === 1 && (
             <div>
-              <p className="font-display font-bold uppercase text-sm mb-4 text-site-fg">
+              <p className="mb-4 font-display text-sm font-bold uppercase text-[#111]">
                 What is your height?
               </p>
               <div className="space-y-2">
@@ -121,10 +144,10 @@ export default function SizeQuiz({
                       setHeight(opt.value)
                       setStep(2)
                     }}
-                    className={`w-full text-left px-4 py-3 border transition-colors font-mono text-sm ${
+                    className={`w-full border px-4 py-3 text-left font-mono text-sm transition-colors ${
                       height === opt.value
-                        ? "border-site-fg bg-site-overlay text-site-fg"
-                        : "border-site-border text-site-muted hover:border-site-fg hover:text-site-fg"
+                        ? "border-[#111] bg-[#e8e7e1] text-[#111]"
+                        : "border-[#d0cfc8] text-[#666660] hover:border-[#111] hover:text-[#111]"
                     }`}
                   >
                     {opt.label}
@@ -136,7 +159,7 @@ export default function SizeQuiz({
 
           {step === 2 && (
             <div>
-              <p className="font-display font-bold uppercase text-sm mb-4 text-site-fg">
+              <p className="mb-4 font-display text-sm font-bold uppercase text-[#111]">
                 What is your weight?
               </p>
               <div className="space-y-2">
@@ -147,10 +170,10 @@ export default function SizeQuiz({
                       setWeight(opt.value)
                       setStep(3)
                     }}
-                    className={`w-full text-left px-4 py-3 border transition-colors font-mono text-sm ${
+                    className={`w-full border px-4 py-3 text-left font-mono text-sm transition-colors ${
                       weight === opt.value
-                        ? "border-site-fg bg-site-overlay text-site-fg"
-                        : "border-site-border text-site-muted hover:border-site-fg hover:text-site-fg"
+                        ? "border-[#111] bg-[#e8e7e1] text-[#111]"
+                        : "border-[#d0cfc8] text-[#666660] hover:border-[#111] hover:text-[#111]"
                     }`}
                   >
                     {opt.label}
@@ -159,7 +182,7 @@ export default function SizeQuiz({
               </div>
               <button
                 onClick={() => setStep(1)}
-                className="mt-4 font-mono text-xs text-site-muted hover:text-site-fg underline"
+                className="mt-4 font-mono text-xs text-[#666660] underline hover:text-[#111]"
               >
                 ← Back
               </button>
@@ -168,7 +191,7 @@ export default function SizeQuiz({
 
           {step === 3 && (
             <div>
-              <p className="font-display font-bold uppercase text-sm mb-4 text-site-fg">
+              <p className="mb-4 font-display text-sm font-bold uppercase text-[#111]">
                 How do you like your {category.toLowerCase()} to fit?
               </p>
               <div className="space-y-2">
@@ -176,12 +199,12 @@ export default function SizeQuiz({
                   <button
                     key={opt.value}
                     onClick={() => handleFinish(opt.value)}
-                    className="w-full text-left px-4 py-3 border border-site-border hover:border-site-fg transition-colors group"
+                    className="group w-full border border-[#d0cfc8] px-4 py-3 text-left transition-colors hover:border-[#111]"
                   >
-                    <p className="font-display font-bold uppercase text-sm text-site-fg">
+                    <p className="font-display text-sm font-bold uppercase text-[#111]">
                       {opt.label}
                     </p>
-                    <p className="font-mono text-xs text-site-muted">
+                    <p className="font-mono text-xs text-[#666660]">
                       {opt.desc}
                     </p>
                   </button>
@@ -189,7 +212,7 @@ export default function SizeQuiz({
               </div>
               <button
                 onClick={() => setStep(2)}
-                className="mt-4 font-mono text-xs text-site-muted hover:text-site-fg underline"
+                className="mt-4 font-mono text-xs text-[#666660] underline hover:text-[#111]"
               >
                 ← Back
               </button>
@@ -198,19 +221,19 @@ export default function SizeQuiz({
 
           {step === "result" && result && (
             <div className="text-center py-4">
-              <p className="font-mono text-xs tracking-[0.3em] text-site-muted mb-3">
+              <p className="mb-3 font-mono text-xs tracking-[0.3em] text-[#666660]">
                 YOUR RECOMMENDED SIZE
               </p>
-              <div className="w-24 h-24 border-2 border-site-fg flex items-center justify-center mx-auto mb-4">
-                <span className="font-display font-black text-4xl text-site-fg">
+              <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center border-2 border-[#111]">
+                <span className="font-display text-4xl font-black text-[#111]">
                   {result}
                 </span>
               </div>
-              <p className="font-mono text-sm text-site-muted mb-4">
+              <p className="mb-4 font-mono text-sm text-[#666660]">
                 Based on your measurements and {fit} fit preference for{" "}
                 {category.toLowerCase()}s.
               </p>
-              <p className="font-mono text-xs text-site-muted">
+              <p className="font-mono text-xs text-[#666660]">
                 Selecting size for you…
               </p>
             </div>
