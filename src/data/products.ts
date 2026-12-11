@@ -276,6 +276,7 @@ export async function hydrateProductCatalog(): Promise<void> {
   const { data: productData, error: productsError } = await client
     .from("products")
     .select("*")
+    .lte("id", 50)
     .order("id")
 
   if (productsError) throw productsError
@@ -289,6 +290,7 @@ export async function hydrateProductCatalog(): Promise<void> {
   const { data: variantData, error: variantsError } = await client
     .from("product_variants")
     .select("product_id, size, stock")
+    .lte("product_id", 50)
 
   if (variantsError) throw variantsError
   const variants = readRows(
