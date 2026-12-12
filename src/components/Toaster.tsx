@@ -1,5 +1,48 @@
-import { useToast } from "../store/toast"
+import { useToast, type Toast } from "../store/toast"
+import { useCart } from "../store/cart"
 import ImageWithFallback from "./ImageWithFallback"
+
+export function ToastMessage({
+  toast,
+  dismiss,
+}: {
+  toast: Toast
+  dismiss: (id: number) => void
+}) {
+  return (
+    <div className="pointer-events-auto flex items-start gap-3 bg-site-bg border border-site-border shadow-2xl px-4 py-3 max-w-xs w-full animate-fade-up">
+      <span className={`flex-shrink-0 mt-0.5 ${ACCENT[toast.type]}`}>
+        {ICONS[toast.type]}
+      </span>
+      <div className="flex-1 min-w-0">
+        <p className="font-display font-bold uppercase text-sm leading-tight text-site-fg">
+          {toast.title}
+        </p>
+        {toast.body && (
+          <p className="font-mono text-xs text-site-muted mt-0.5 leading-relaxed">
+            {toast.body}
+          </p>
+        )}
+      </div>
+      {toast.image && (
+        <div className="w-10 h-12 flex-shrink-0 overflow-hidden bg-site-card">
+          <ImageWithFallback
+            src={toast.image}
+            alt=""
+            className="w-full h-full object-cover grayscale"
+          />
+        </div>
+      )}
+      <button
+        onClick={() => dismiss(toast.id)}
+        className="flex-shrink-0 text-site-muted hover:text-site-fg transition-colors font-mono text-sm leading-none mt-0.5"
+        aria-label={`Dismiss ${toast.title} notification`}
+      >
+        ×
+      </button>
+    </div>
+  )
+}
 
 const ICONS = {
   success: (
@@ -52,51 +95,14 @@ const ACCENT = {
 
 export default function Toaster() {
   const { toasts, dismiss } = useToast()
+  const { isOpen } = useCart()
+
+  if (isOpen) return null
 
   return (
     <div className="fixed bottom-6 right-4 z-[60] flex flex-col gap-2 items-end pointer-events-none">
       {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className="pointer-events-auto flex items-start gap-3 bg-site-bg border border-site-border shadow-2xl px-4 py-3 max-w-xs w-full animate-fade-up"
-          style={{ minWidth: 260 }}
-        >
-          {/* Icon */}
-          <span className={`flex-shrink-0 mt-0.5 ${ACCENT[toast.type]}`}>
-            {ICONS[toast.type]}
-          </span>
-
-          {/* Content */}
-          <div className="flex-1 min-w-0">
-            <p className="font-display font-bold uppercase text-sm leading-tight text-site-fg">
-              {toast.title}
-            </p>
-            {toast.body && (
-              <p className="font-mono text-xs text-site-muted mt-0.5 leading-relaxed">
-                {toast.body}
-              </p>
-            )}
-          </div>
-
-          {/* Product thumbnail */}
-          {toast.image && (
-            <div className="w-10 h-12 flex-shrink-0 overflow-hidden bg-site-card">
-              <ImageWithFallback
-                src={toast.image}
-                alt=""
-                className="w-full h-full object-cover grayscale"
-              />
-            </div>
-          )}
-
-          {/* Dismiss */}
-          <button
-            onClick={() => dismiss(toast.id)}
-            className="flex-shrink-0 text-site-muted hover:text-site-fg transition-colors font-mono text-sm leading-none mt-0.5"
-          >
-            ×
-          </button>
-        </div>
+        <ToastMessage key={toast.id} toast={toast} dismiss={dismiss} />
       ))}
     </div>
   )

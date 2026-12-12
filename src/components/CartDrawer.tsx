@@ -3,12 +3,15 @@ import { Link } from "react-router"
 import { useCart } from "../store/cart"
 import { useCurrency } from "../store/currency"
 import { getBundleDiscount } from "../utils/checkout"
+import { useToast } from "../store/toast"
+import { ToastMessage } from "./Toaster"
 import ImageWithFallback from "./ImageWithFallback"
 
 export default function CartDrawer() {
   const { items, isOpen, close, removeItem, setQty, subtotal, count } =
     useCart()
   const { format } = useCurrency()
+  const { toasts, dismiss } = useToast()
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef(close)
   const bundle = getBundleDiscount(items)
@@ -115,6 +118,17 @@ export default function CartDrawer() {
             </svg>
           </button>
         </div>
+
+        {toasts.length > 0 && (
+          <div
+            aria-live="polite"
+            className="flex-shrink-0 px-6 pt-3 space-y-2 max-h-36 overflow-y-auto"
+          >
+            {toasts.map((toast) => (
+              <ToastMessage key={toast.id} toast={toast} dismiss={dismiss} />
+            ))}
+          </div>
+        )}
 
         {/* Items */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
