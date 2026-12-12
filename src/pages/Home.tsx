@@ -61,7 +61,7 @@ function ProductCard({ product }: { product: typeof PRODUCTS[number] }) {
               alt={product.name}
               loading="lazy"
               decoding="async"
-              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
           </div>
           <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 font-mono text-[0.6rem] font-bold uppercase tracking-wider text-neutral-950">
@@ -209,14 +209,13 @@ export default function Home() {
               key={series.slug}
               to={`/series/${series.slug}`}
               className="anime-series-card group relative min-h-[205px] overflow-hidden rounded-xl bg-neutral-900 sm:min-h-[235px]"
-              style={{ animationDelay: `${index * 45}ms` }}
             >
               <ImageWithFallback
                 src={series.image}
                 alt=""
                 loading="lazy"
                 decoding="async"
-                className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-110 group-hover:rotate-1"
+                className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-110 group-hover:rotate-1"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent transition group-hover:from-neutral-950/90" />
               <span className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full border border-white/30 bg-black/20 font-mono text-[0.65rem] text-white backdrop-blur">

@@ -87,7 +87,7 @@ export default function Wishlist() {
                     <ImageWithFallback
                       src={product.images[0]}
                       alt={product.name}
-                      className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
+                      className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-300"
                     />
                     {product.tag && (
                       <div className="absolute top-3 left-3 bg-black text-white font-mono text-xs px-2 py-0.5">

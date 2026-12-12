@@ -19,10 +19,7 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
   const featured = [...newProducts, ...limitedProducts].slice(0, 3)
 
   return (
-    <div
-      className="absolute top-full left-0 right-0 bg-site-bg border-b border-site-border shadow-2xl z-30 animate-slide-in-top"
-      onMouseLeave={onClose}
-    >
+    <div className="absolute top-full left-0 right-0 bg-site-bg border-b border-site-border shadow-2xl z-30 animate-slide-in-top">
       <div className="max-w-7xl mx-auto px-8 py-8">
         <div className="grid grid-cols-12 gap-8">
           {/* Series grid — 6 cols */}
@@ -46,7 +43,7 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
                     <ImageWithFallback
                       src={series.image}
                       alt={series.name}
-                      className="absolute inset-0 w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
+                      className="absolute inset-0 w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-300"
                     />
                     <div className="absolute inset-0 bg-black/55 group-hover:bg-black/35 transition-colors" />
                     <div className="absolute inset-0 p-2 flex flex-col justify-end">

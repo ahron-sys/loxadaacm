@@ -46,7 +46,6 @@ export default function SizeQuiz({
     const size = getRecommendation(height, weight, selectedFit)
     setStep("result")
     setFit(selectedFit)
-    setTimeout(() => onResult(size), 800)
   }
 
   const result =
@@ -124,7 +123,7 @@ export default function SizeQuiz({
         {step !== "result" && (
           <div className="h-0.5 bg-[#d0cfc8]">
             <div
-              className="h-full bg-[#111] transition-all duration-400"
+              className="h-full bg-[#111] transition-all duration-200"
               style={{ width: `${(Number(step) / 3) * 100}%` }}
             />
           </div>
@@ -233,9 +232,15 @@ export default function SizeQuiz({
                 Based on your measurements and {fit} fit preference for{" "}
                 {category.toLowerCase()}s.
               </p>
-              <p className="font-mono text-xs text-[#666660]">
-                Selecting size for you…
-              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (result) onResult(result)
+                }}
+                className="border border-[#111] bg-[#111] px-5 py-3 font-mono text-xs uppercase tracking-wider text-white transition-colors hover:bg-[#333]"
+              >
+                Continue with size {result}
+              </button>
             </div>
           )}
         </div>

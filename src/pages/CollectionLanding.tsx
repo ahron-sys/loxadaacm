@@ -74,7 +74,7 @@ export default function CollectionLanding({
           <ImageWithFallback
             src={hero.images[0]}
             alt={hero.name}
-            className="absolute inset-0 h-full w-full object-cover grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+            className="absolute inset-0 h-full w-full object-cover grayscale transition-all duration-300 group-hover:scale-105 group-hover:grayscale-0"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
           <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-7 text-white sm:p-10">
@@ -122,7 +122,7 @@ export default function CollectionLanding({
                   alt={product.name}
                   loading="lazy"
                   decoding="async"
-                  className="h-full w-full object-cover grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+                  className="h-full w-full object-cover grayscale transition-all duration-300 group-hover:scale-105 group-hover:grayscale-0"
                 />
                 {product.tag && (
                   <span className="absolute left-3 top-3 bg-site-fg px-2 py-1 font-mono text-[0.6rem] text-site-bg">

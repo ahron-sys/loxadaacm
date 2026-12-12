@@ -18,16 +18,6 @@ import type { Audience, Category, Product, Size } from "../data/products"
 type AudienceFilter = "All" | Audience
 type DepartmentFilter = "All" | "Apparel" | "Merchandise"
 
-function SkeletonCard() {
-  return (
-    <div className="animate-pulse">
-      <div className="skeleton mb-3" style={{ height: 340 }} />
-      <div className="skeleton h-3 w-24 mb-2" />
-      <div className="skeleton h-4 w-36" />
-    </div>
-  )
-}
-
 function WishBtn({ productId }: { productId: number }) {
   const { toggle, has } = useWishlist()
   const { add: addToast } = useToast()
@@ -111,7 +101,7 @@ function ProductCard({ product }: { product: Product }) {
                 alt={product.name}
                 loading="lazy"
                 decoding="async"
-                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
             </Link>
             {product.tag && (
@@ -246,7 +236,6 @@ function ProductCard({ product }: { product: Product }) {
 export default function Shop() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { format } = useCurrency()
-  const [loading, setLoading] = useState(true)
 
   const getParam = (key: string, fallback = "") =>
     searchParams.get(key) || fallback
@@ -283,12 +272,6 @@ export default function Shop() {
   const categoryScrollRef = useRef<HTMLDivElement>(null)
   const [categoryScroll, setCategoryScroll] = useState({ value: 0, max: 0 })
 
-  // Simulate skeleton for initial load
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 600)
-    return () => clearTimeout(t)
-  }, [])
-
   useEffect(() => {
     const q = getParam("q")
     const tag = getParam("tag")
@@ -314,9 +297,6 @@ export default function Shop() {
     setActiveCategory(CATEGORIES.includes(cat) ? cat : "All")
     setSortBy(sort as "featured" | "price-asc" | "price-desc" | "new")
     setPriceMax(max)
-    setLoading(true)
-    const t = setTimeout(() => setLoading(false), 400)
-    return () => clearTimeout(t)
   }, [searchParams])
 
   useEffect(() => {
@@ -794,19 +774,10 @@ export default function Shop() {
       )}
 
       <p className="font-mono text-xs text-site-muted mb-6">
-        {loading
-          ? "Loading…"
-          : `${filtered.length} product${filtered.length !== 1 ? "s" : ""}`}
+        {`${filtered.length} product${filtered.length !== 1 ? "s" : ""}`}
       </p>
 
-      {/* Grid / List / Skeleton */}
-      {loading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <SkeletonCard key={i} />
-          ))}
-        </div>
-      ) : filtered.length === 0 ? (
+      {filtered.length === 0 ? (
         <div className="py-32 text-center">
           <p className="font-display text-4xl uppercase text-site-muted font-black">
             No results
@@ -841,7 +812,7 @@ export default function Shop() {
                   alt={product.name}
                   loading="lazy"
                   decoding="async"
-                  className="w-full h-full object-cover transition-transform duration-400 group-hover:scale-105"
+                  className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                 />
               </div>
               <div className="flex-1 flex flex-col justify-between py-1">

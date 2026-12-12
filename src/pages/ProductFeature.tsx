@@ -107,10 +107,7 @@ export default function ProductFeature() {
 
   const handleSizeResult = (size: Size) => {
     setSelectedSize(size)
-
-    window.setTimeout(() => {
-      navigate(productPath, { state: { selectedSize: size } })
-    }, 700)
+    navigate(productPath, { state: { selectedSize: size } })
   }
 
   if (feature === "full-view") {

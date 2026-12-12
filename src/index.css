@@ -42,7 +42,7 @@ html, body, #root {
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 
 button,
@@ -142,7 +142,7 @@ body {
   background-color: var(--site-bg);
   color: var(--site-fg);
   overflow-x: hidden;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 /* ── Utility classes ──────────────────────────────────── */
@@ -179,7 +179,6 @@ body {
 @keyframes auth-modal-in { from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)} }
 @keyframes auth-copy-in  { from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)} }
 @keyframes auth-field-in { from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)} }
-@keyframes route-progress { 0%{width:8%;opacity:1}70%{width:78%;opacity:1}100%{width:94%;opacity:.8} }
 @keyframes anime-float { 0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-13px) rotate(1deg)} }
 @keyframes anime-orbit { from{transform:rotate(0)}to{transform:rotate(360deg)} }
 @keyframes anime-marquee { from{transform:translateX(0)}to{transform:translateX(-50%)} }
@@ -188,46 +187,40 @@ body {
 .animate-float-slow    { animation: float-slow 6s ease-in-out infinite; }
 .animate-float-medium  { animation: float-medium 4.5s ease-in-out infinite; }
 .animate-marquee       { animation: marquee 18s linear infinite; }
-.animate-slide-in      { animation: slide-in-right 0.35s cubic-bezier(0.32,0.72,0,1) forwards; }
-.animate-fade-up       { animation: fade-up 0.5s ease forwards; }
-.animate-page          { animation: page-fade 0.4s ease forwards; }
+.animate-slide-in      { animation: slide-in-right 0.2s cubic-bezier(0.32,0.72,0,1) forwards; }
+.animate-fade-up       { animation: fade-up 0.22s ease forwards; }
+.animate-page          { animation: page-fade 0.18s ease forwards; }
 .animate-skeleton      { animation: skeleton-pulse 1.5s ease-in-out infinite; }
 .animate-slide-in-top  { animation: slide-in-top 0.2s ease forwards; }
 .animate-heart-pop     { animation: heart-pop 0.4s ease; }
-.route-progress { width:0; opacity:0; transition:width .2s ease, opacity .2s ease; }
-.route-progress-active { animation:route-progress 1.4s ease-out infinite; }
+.route-progress { width:0; opacity:0; transition:width .12s ease, opacity .12s ease; }
+.route-progress-active { width:78%; opacity:1; }
 
 .auth-modal-in {
-  animation: auth-modal-in .35s cubic-bezier(.22,1,.36,1) both;
+  animation: auth-modal-in .2s cubic-bezier(.22,1,.36,1) both;
 }
 .auth-copy-in {
-  animation: auth-copy-in .3s cubic-bezier(.22,1,.36,1) both;
+  animation: auth-copy-in .18s cubic-bezier(.22,1,.36,1) both;
 }
 .auth-form-in {
-  animation: auth-field-in .25s ease both;
+  animation: auth-field-in .18s ease both;
 }
 .auth-field-in {
-  animation: auth-field-in .35s cubic-bezier(.22,1,.36,1) both;
+  animation: auth-field-in .18s cubic-bezier(.22,1,.36,1) both;
 }
-.auth-field-in:nth-child(2) { animation-delay: 45ms; }
-.auth-field-in:nth-child(3) { animation-delay: 90ms; }
-.auth-field-in:nth-child(4) { animation-delay: 135ms; }
-.auth-field-in:nth-child(5) { animation-delay: 180ms; }
 
 .admin-reveal {
-  animation: admin-rise .55s cubic-bezier(.22,1,.36,1) both;
+  animation: admin-rise .2s cubic-bezier(.22,1,.36,1) both;
 }
 .admin-metric,
 .admin-order-row,
 .admin-supplier-card {
-  animation: admin-rise .5s cubic-bezier(.22,1,.36,1) both;
-  animation-delay: var(--admin-delay);
+  animation: admin-rise .2s cubic-bezier(.22,1,.36,1) both;
 }
 .admin-chart-bar {
   height: var(--bar-height);
   transform-origin: bottom;
-  animation: admin-bar .75s cubic-bezier(.22,1,.36,1) both;
-  animation-delay: var(--bar-delay);
+  animation: admin-bar .24s cubic-bezier(.22,1,.36,1) both;
 }
 .admin-live-dot {
   animation: admin-pulse 2s ease-in-out infinite;
@@ -238,10 +231,10 @@ body {
 }
 .admin-channel-bar {
   width: var(--channel-width);
-  animation: admin-channel .75s cubic-bezier(.22,1,.36,1) both;
+  animation: admin-channel .24s cubic-bezier(.22,1,.36,1) both;
 }
 .admin-drawer {
-  animation: admin-drawer .35s cubic-bezier(.22,1,.36,1) both;
+  animation: admin-drawer .2s cubic-bezier(.22,1,.36,1) both;
 }
 
 .anime-gradient-text {
@@ -260,7 +253,7 @@ body {
 .anime-orbit { animation: anime-orbit 40s linear infinite; }
 .anime-marquee { width: max-content; animation: anime-marquee 30s linear infinite; }
 .anime-marquee p { padding-right: 2rem; }
-.anime-series-card { animation: anime-card-in .55s cubic-bezier(.22,1,.36,1) both; }
+.anime-series-card { animation: anime-card-in .2s cubic-bezier(.22,1,.36,1) both; }
 .anime-product-image { aspect-ratio: 4 / 5; overflow: hidden; }
 .anime-product-card { min-width: 0; }
 .anime-marquee:hover { animation-play-state: paused; }
@@ -308,7 +301,7 @@ body {
   .anime-series-card {
     animation: none;
   }
-  .route-progress-active { animation:none; width:70%; opacity:1; }
+  .route-progress-active { width:78%; opacity:1; }
   .product-card-inner { transition:none; }
   .product-card:hover .product-card-inner,
   .group:hover .product-card-inner { transform:none; }
@@ -319,7 +312,7 @@ body {
 .preserve-3d       { transform-style: preserve-3d; }
 
 .product-card-inner {
-  transition: transform 0.6s cubic-bezier(0.23,1,0.32,1);
+  transition: transform 0.24s cubic-bezier(0.23,1,0.32,1);
   transform-style: preserve-3d;
 }
 .product-card:hover .product-card-inner,

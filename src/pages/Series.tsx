@@ -179,14 +179,13 @@ export default function SeriesPage() {
               key={series.slug}
               to={`/series/${series.slug}`}
               className="anime-series-card group relative min-h-[330px] overflow-hidden rounded-2xl bg-neutral-900 sm:min-h-[380px]"
-              style={{ animationDelay: `${index * 45}ms` }}
             >
               <ImageWithFallback
                 src={series.image}
                 alt=""
                 loading="lazy"
                 decoding="async"
-                className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent transition group-hover:from-neutral-950/90" />
               <div className="absolute left-5 top-5 flex items-center gap-2">
@@ -246,7 +245,7 @@ function SeriesProductCard({ product }: { product: typeof PRODUCTS[number] }) {
               alt={product.name}
               loading="lazy"
               decoding="async"
-              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
           </div>
           <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 font-mono text-[0.6rem] font-bold uppercase tracking-wider text-neutral-950">

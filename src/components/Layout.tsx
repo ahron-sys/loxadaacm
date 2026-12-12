@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigation } from "react-router"
 import { useCart } from "../store/cart"
 import { useWishlist } from "../store/wishlist"
@@ -76,7 +76,6 @@ function StorefrontLayout() {
   const [scrolled, setScrolled] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [megaOpen, setMegaOpen] = useState(false)
-  const megaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const location = useLocation()
   const navigation = useNavigation()
 
@@ -88,13 +87,7 @@ function StorefrontLayout() {
     window.scrollTo({ top: 0, behavior: "instant" })
   }, [location.pathname])
 
-  const openMega = () => {
-    if (megaTimerRef.current) clearTimeout(megaTimerRef.current)
-    setMegaOpen(true)
-  }
-  const closeMega = () => {
-    megaTimerRef.current = setTimeout(() => setMegaOpen(false), 120)
-  }
+  const openMega = () => setMegaOpen(true)
 
   const handleSignOut = async () => {
     try {
@@ -173,6 +166,7 @@ function StorefrontLayout() {
       {/* Nav */}
       <nav
         aria-label="Primary navigation"
+        onMouseLeave={() => setMegaOpen(false)}
         className={`fixed top-7 left-0 right-0 z-40 nav-bg border-b border-site-border backdrop-blur-md transition-shadow duration-300 ${
           scrolled ? "shadow-sm" : ""
         }`}
@@ -193,12 +187,7 @@ function StorefrontLayout() {
           >
             {navLinks.map(({ to, label, mega }) =>
               mega ? (
-                <div
-                  key={to}
-                  className="relative"
-                  onMouseEnter={openMega}
-                  onMouseLeave={closeMega}
-                >
+                <div key={to} className="relative" onMouseEnter={openMega}>
                   <NavLink
                     to={to}
                     aria-current={
@@ -237,6 +226,7 @@ function StorefrontLayout() {
                 <NavLink
                   key={to}
                   to={to}
+                  onMouseEnter={() => setMegaOpen(false)}
                   aria-current={
                     isExactNavActive(to, location.pathname === to)
                       ? "page"
@@ -520,7 +510,7 @@ function StorefrontLayout() {
 
         {/* Mega menu */}
         {megaOpen && (
-          <div onMouseEnter={openMega} onMouseLeave={closeMega}>
+          <div>
             <MegaMenu onClose={() => setMegaOpen(false)} />
           </div>
         )}

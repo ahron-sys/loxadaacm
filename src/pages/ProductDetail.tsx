@@ -929,7 +929,7 @@ export default function ProductDetail() {
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                     />
                     {p.tag && (
                       <div className="absolute top-3 left-3 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-2 py-0.5">
@@ -1032,7 +1032,7 @@ export default function ProductDetail() {
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                     />
                     {p.tag && (
                       <div className="absolute top-2 left-2 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-1.5 py-0.5">
@@ -1076,7 +1076,7 @@ export default function ProductDetail() {
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-contain transition-transform duration-400"
+                      className="w-full h-full object-contain transition-transform duration-200"
                     />
                   </div>
                   <p className="font-display font-bold uppercase text-xs leading-tight line-clamp-2 text-site-fg">

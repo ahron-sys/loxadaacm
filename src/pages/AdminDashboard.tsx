@@ -551,6 +551,7 @@ export default function AdminDashboard() {
   const salesRequestId = useRef(0)
   const activityRequestId = useRef(0)
   const profilesRequestId = useRef(0)
+  const productEditorRef = useRef<HTMLDivElement>(null)
 
   const refreshOrders = useCallback(async () => {
     const requestId = ordersRequestId.current + 1
@@ -629,13 +630,18 @@ export default function AdminDashboard() {
     const target = NAV_ITEMS.find((item) => item.label === activeNav)?.target
     if (!target) return
 
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches
     document
       .getElementById(target)
-      ?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" })
+      ?.scrollIntoView({ behavior: "instant", block: "start" })
   }, [activeNav])
+
+  useEffect(() => {
+    if (productEditorProduct === undefined) return
+    productEditorRef.current?.scrollIntoView({
+      behavior: "instant",
+      block: "start",
+    })
+  }, [productEditorProduct])
 
   const loadOperationalReporting = useCallback(async () => {
     const requestId = operationalRequestId.current + 1
@@ -2377,7 +2383,10 @@ export default function AdminDashboard() {
                 </div>
               </div>
               {productEditorProduct !== undefined && (
-                <div className="border-b border-black/10 p-4 sm:p-6">
+                <div
+                  ref={productEditorRef}
+                  className="scroll-mt-24 border-b border-black/10 p-4 sm:p-6"
+                >
                   <ProductEditor
                     product={productEditorProduct}
                     onClose={() => setProductEditorProduct(undefined)}
@@ -2552,9 +2561,9 @@ export default function AdminDashboard() {
                                       onClick={() =>
                                         setProductEditorProduct(product)
                                       }
-                                      className="mt-1 font-mono text-[0.6rem] uppercase underline underline-offset-2"
+                                      className="mt-2 border border-black/25 px-2.5 py-1 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white"
                                     >
-                                      Edit product
+                                      Edit details &amp; images
                                     </button>
                                   )}
                                 </div>
@@ -2685,9 +2694,10 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <p className="mt-3 font-mono text-[0.65rem] leading-5 text-black/50">
-                Managers and administrators can search accounts, edit customer
-                contact details, and change account roles. Passwords, sign-in
-                access, and account deletion are not managed here.
+                Managers and administrators can search accounts and edit
+                customer contact details. Customer accounts cannot be promoted;
+                existing manager and admin roles may be reassigned. Passwords,
+                sign-in access, and account deletion are not managed here.
               </p>
               <form
                 className="mt-5 flex flex-wrap items-end gap-3"
@@ -2797,8 +2807,9 @@ export default function AdminDashboard() {
                             )}
                           </td>
                           <td className="px-3 py-3">
-                            {accountRole === "admin" ||
-                            accountRole === "manager" ? (
+                            {(accountRole === "admin" ||
+                              accountRole === "manager") &&
+                            profile.role !== "customer" ? (
                               <select
                                 value={profile.role}
                                 disabled={
