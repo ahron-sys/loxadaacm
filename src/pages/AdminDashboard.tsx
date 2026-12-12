@@ -1905,7 +1905,9 @@ export default function AdminDashboard() {
                 </p>
               </div>
               <p className="mt-3 font-mono text-[0.65rem] leading-5 text-black/50">
-                Role changes are recorded. Your own role cannot be changed here.
+                {accountRole === "admin"
+                  ? "Role changes are recorded. Your own role cannot be changed here."
+                  : "Only administrators can change roles. Role changes are recorded."}
               </p>
               {profilesLoading ? (
                 <p className="mt-5 font-mono text-xs text-black/55">
