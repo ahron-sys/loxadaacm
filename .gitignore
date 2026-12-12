@@ -19,3 +19,6 @@ supabase/seed-data/development-buyer-credentials.csv
 # Editor and tooling state; not application source.
 /.plugins/
 /.opencode-skills/
+
+.vercel
+.env*

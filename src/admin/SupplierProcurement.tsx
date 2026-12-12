@@ -13,6 +13,7 @@ type SourceStatus = "pending_verification" | "approved" | "inactive"
 type SourcingMethod = "wholesale" | "custom_manufacturing" | "print_on_demand"
 
 type PurchaseOrderStatus = "draft" | "ordered" | "partially_received" | "received" | "cancelled"
+type ReportingScope = "combined" | "real" | "synthetic"
 
 const HISTORY_PAGE_SIZE = 25
 const QUERY_PAGE_SIZE = 500
@@ -394,7 +395,11 @@ function HistoryPagination({
   )
 }
 
-export default function SupplierProcurement() {
+export default function SupplierProcurement({
+  reportingScope = "combined",
+}: {
+  reportingScope?: ReportingScope
+}) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
 
   const [sources, setSources] = useState<SupplierSource[]>([])
@@ -490,22 +495,37 @@ export default function SupplierProcurement() {
         receiptResult,
       ] = await Promise.all([
         readAllPages(async (start, end) =>
-          client
+          (() => {
+            let query = client
             .from("supplier_registry")
             .select("*", { count: "exact" })
             .order("legal_name")
             .order("id")
-            .range(start, end),
+            .range(start, end)
+            if (reportingScope === "real")
+              query = query.eq("is_synthetic", false)
+            if (reportingScope === "synthetic")
+              query = query.eq("is_synthetic", true)
+            return query
+          })(),
         ),
         readAllPages(async (start, end) =>
-          client
+          (() => {
+            let query = client
             .from("product_supplier_sources")
             .select("*", { count: "exact" })
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
-            .range(start, end),
+            .range(start, end)
+            if (reportingScope === "real")
+              query = query.eq("is_synthetic", false)
+            if (reportingScope === "synthetic")
+              query = query.eq("is_synthetic", true)
+            return query
+          })(),
         ),
-        client
+        (() => {
+          let query = client
           .from("supplier_purchase_orders")
           .select("*", { count: "exact" })
           .order("ordered_at", { ascending: false })
@@ -513,7 +533,13 @@ export default function SupplierProcurement() {
           .range(
             ordersPage * HISTORY_PAGE_SIZE,
             (ordersPage + 1) * HISTORY_PAGE_SIZE - 1,
-          ),
+          )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
         readAllPages(async (start, end) =>
           client
             .from("product_variants")
@@ -522,15 +548,22 @@ export default function SupplierProcurement() {
             .order("id")
             .range(start, end),
         ),
-        client
-          .from("supplier_receipts")
-          .select("*", { count: "exact" })
-          .order("received_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            receiptsPage * HISTORY_PAGE_SIZE,
-            (receiptsPage + 1) * HISTORY_PAGE_SIZE - 1,
-          ),
+        (() => {
+          let query = client
+            .from("supplier_receipts")
+            .select("*", { count: "exact" })
+            .order("received_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              receiptsPage * HISTORY_PAGE_SIZE,
+              (receiptsPage + 1) * HISTORY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
       ])
 
       if (orderResult.error) throw orderResult.error
@@ -654,7 +687,7 @@ export default function SupplierProcurement() {
     } finally {
       setLoading(false)
     }
-  }, [ordersPage, receiptsPage])
+  }, [ordersPage, receiptsPage, reportingScope])
 
   useEffect(() => {
     void load().catch((loadError: unknown) => setError(showError(loadError)))

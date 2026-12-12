@@ -60,6 +60,18 @@ const OVERVIEW_PAGE_SIZE = 500
 type ActivityStream = "payments" | "paymentEvents" | "shipments" | "returns" | "inventoryMovements" | "statusHistory" | "auditLog"
 
 type ActivityPages = Record<ActivityStream, number>
+type ReportingScope = "combined" | "real" | "synthetic"
+function filterReportingRows<T extends { is_synthetic?: boolean }>(
+  rows: T[],
+  scope: ReportingScope,
+) {
+  if (scope === "combined") return rows
+  return rows.filter((row) =>
+    scope === "synthetic"
+      ? row.is_synthetic === true
+      : row.is_synthetic !== true,
+  )
+}
 
 async function loadInventoryHealthSummary(
   client: ReturnType<typeof getSupabaseClient>,
@@ -385,6 +397,8 @@ export default function AdminDashboard() {
     (item) => item.target === searchParams.get("section"),
   )?.label
   const [activeNav, setActiveNav] = useState(initialSection ?? "Overview")
+    const [reportingScope, setReportingScope] =
+      useState<ReportingScope>("combined")
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
@@ -596,6 +610,11 @@ export default function AdminDashboard() {
           (orderPage + 1) * ORDER_PAGE_SIZE - 1,
         )
 
+      if (reportingScope === "real")
+        pageQuery = pageQuery.eq("is_synthetic", false)
+      if (reportingScope === "synthetic")
+        pageQuery = pageQuery.eq("is_synthetic", true)
+
       if (statusFilter !== "all")
         pageQuery = pageQuery.eq("status", statusFilter)
       if (paymentFilter !== "all")
@@ -634,7 +653,15 @@ export default function AdminDashboard() {
         setRefreshing(false)
       }
     }
-  }, [dateFrom, dateTo, orderPage, paymentFilter, query, statusFilter])
+  }, [
+    dateFrom,
+    dateTo,
+    orderPage,
+    paymentFilter,
+    query,
+    reportingScope,
+    statusFilter,
+  ])
 
   useEffect(() => {
     void refreshOrders()
@@ -656,9 +683,15 @@ export default function AdminDashboard() {
     setOperationalError("")
     try {
       const client = getSupabaseClient()
+      const summaryView =
+        reportingScope === "real"
+          ? "admin_v_operational_summary_real"
+          : reportingScope === "synthetic"
+            ? "admin_v_operational_summary_synthetic"
+            : "admin_v_operational_summary"
       const [summaryRes, healthSummary, userRes, productCountRes] =
         await Promise.all([
-          client.from("admin_v_operational_summary").select("*").maybeSingle(),
+          client.from(summaryView).select("*").maybeSingle(),
           loadInventoryHealthSummary(client),
           client.auth.getUser(),
           client
@@ -711,7 +744,7 @@ export default function AdminDashboard() {
       if (requestId === operationalRequestId.current)
         setOperationalLoading(false)
     }
-  }, [])
+  }, [reportingScope])
 
   const loadOverviewMetrics = useCallback(async () => {
     const requestId = overviewRequestId.current + 1
@@ -720,6 +753,12 @@ export default function AdminDashboard() {
     setOverviewError("")
     try {
       const client = getSupabaseClient()
+      const salesView =
+        reportingScope === "real"
+          ? "admin_v_sales_daily_real"
+          : reportingScope === "synthetic"
+            ? "admin_v_sales_daily_synthetic"
+            : "admin_v_sales_daily"
       let offset = 0
       let orderCount = 0
       let paidRevenue = 0
@@ -727,7 +766,7 @@ export default function AdminDashboard() {
 
       for (;;) {
         let query = client
-          .from("admin_v_sales_daily")
+          .from(salesView)
           .select(
             "sale_date, order_count, paid_revenue, paid_to_fulfill_count",
             {
@@ -774,7 +813,7 @@ export default function AdminDashboard() {
     } finally {
       if (requestId === overviewRequestId.current) setOverviewLoading(false)
     }
-  }, [overviewRange])
+  }, [overviewRange, reportingScope])
 
   const loadSalesHistory = useCallback(async () => {
     const requestId = salesRequestId.current + 1
@@ -783,8 +822,14 @@ export default function AdminDashboard() {
     setSalesError("")
     try {
       const client = getSupabaseClient()
+      const salesView =
+        reportingScope === "real"
+          ? "admin_v_sales_daily_real"
+          : reportingScope === "synthetic"
+            ? "admin_v_sales_daily_synthetic"
+            : "admin_v_sales_daily"
       let salesQuery = client
-        .from("admin_v_sales_daily")
+        .from(salesView)
         .select("sale_date, paid_order_count, paid_revenue", {
           count: "exact",
         })
@@ -823,7 +868,7 @@ export default function AdminDashboard() {
     } finally {
       if (requestId === salesRequestId.current) setSalesLoading(false)
     }
-  }, [salesPage, salesRange])
+  }, [salesPage, salesRange, reportingScope])
 
   const loadActivityHistory = useCallback(async () => {
     const requestId = activityRequestId.current + 1
@@ -844,7 +889,7 @@ export default function AdminDashboard() {
         client
           .from("payments")
           .select(
-            "id, order_id, provider, status, amount, currency, created_at",
+            "id, order_id, provider, status, amount, currency, created_at, is_synthetic",
             { count: "exact" },
           )
           .order("created_at", { ascending: false })
@@ -856,7 +901,7 @@ export default function AdminDashboard() {
         client
           .from("payment_events")
           .select(
-            "id, payment_id, provider_event_id, event_type, processed_at",
+            "id, payment_id, provider_event_id, event_type, processed_at, is_synthetic",
             { count: "exact" },
           )
           .order("processed_at", { ascending: false })
@@ -868,7 +913,7 @@ export default function AdminDashboard() {
         client
           .from("shipments")
           .select(
-            "id, order_id, carrier, tracking_number, status, shipped_at",
+            "id, order_id, carrier, tracking_number, status, shipped_at, is_synthetic",
             { count: "exact" },
           )
           .order("created_at", { ascending: false })
@@ -879,7 +924,7 @@ export default function AdminDashboard() {
           ),
         client
           .from("returns")
-          .select("id, order_id, reason, status, restock, created_at", {
+          .select("id, order_id, reason, status, restock, created_at, is_synthetic", {
             count: "exact",
           })
           .order("created_at", { ascending: false })
@@ -891,7 +936,7 @@ export default function AdminDashboard() {
         client
           .from("inventory_movements")
           .select(
-            "id, product_variant_id, movement_type, quantity_change, reference_type, reference_id, reason, created_at",
+            "id, product_variant_id, movement_type, quantity_change, reference_type, reference_id, reason, created_at, is_synthetic",
             { count: "exact" },
           )
           .order("created_at", { ascending: false })
@@ -903,7 +948,7 @@ export default function AdminDashboard() {
         client
           .from("order_status_history")
           .select(
-            "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at",
+            "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at, is_synthetic",
             { count: "exact" },
           )
           .order("created_at", { ascending: false })
@@ -915,7 +960,7 @@ export default function AdminDashboard() {
         client
           .from("admin_audit_log")
           .select(
-            "id, actor_id, action, entity_type, entity_id, details, created_at",
+            "id, actor_id, action, entity_type, entity_id, details, created_at, is_synthetic",
             { count: "exact" },
           )
           .order("created_at", { ascending: false })
@@ -1016,13 +1061,34 @@ export default function AdminDashboard() {
         return
       }
       setActivityRows({
-        payments: paymentsRes.data ?? [],
-        paymentEvents: paymentEventsRes.data ?? [],
-        shipments: shipmentsRes.data ?? [],
-        returns: returnsRes.data ?? [],
-        inventoryMovements: inventoryMovementsRes.data ?? [],
-        statusHistory: statusHistoryRes.data ?? [],
-        auditLog: auditLogRes.data ?? [],
+        payments: filterReportingRows(
+          paymentsRes.data ?? [],
+          reportingScope,
+        ),
+        paymentEvents: filterReportingRows(
+          paymentEventsRes.data ?? [],
+          reportingScope,
+        ),
+        shipments: filterReportingRows(
+          shipmentsRes.data ?? [],
+          reportingScope,
+        ),
+        returns: filterReportingRows(
+          returnsRes.data ?? [],
+          reportingScope,
+        ),
+        inventoryMovements: filterReportingRows(
+          inventoryMovementsRes.data ?? [],
+          reportingScope,
+        ),
+        statusHistory: filterReportingRows(
+          statusHistoryRes.data ?? [],
+          reportingScope,
+        ),
+        auditLog: filterReportingRows(
+          auditLogRes.data ?? [],
+          reportingScope,
+        ),
       })
     } catch (error) {
       if (requestId !== activityRequestId.current) return
@@ -1034,7 +1100,7 @@ export default function AdminDashboard() {
     } finally {
       if (requestId === activityRequestId.current) setActivityLoading(false)
     }
-  }, [activityPages])
+  }, [activityPages, reportingScope])
 
   const loadProfiles = useCallback(async () => {
     const requestId = profilesRequestId.current + 1
@@ -1055,6 +1121,10 @@ export default function AdminDashboard() {
           profilesPage * PROFILE_PAGE_SIZE,
           (profilesPage + 1) * PROFILE_PAGE_SIZE - 1,
         )
+      if (reportingScope === "real")
+        profilesQuery = profilesQuery.eq("is_synthetic", false)
+      if (reportingScope === "synthetic")
+        profilesQuery = profilesQuery.eq("is_synthetic", true)
       const profileSearch = sanitizeProfileSearch(appliedProfilesSearch)
       if (profileSearch) {
         profilesQuery = profilesQuery.ilike("full_name", `%${profileSearch}%`)
@@ -1081,7 +1151,7 @@ export default function AdminDashboard() {
     } finally {
       if (requestId === profilesRequestId.current) setProfilesLoading(false)
     }
-  }, [appliedProfilesSearch, profilesPage])
+  }, [appliedProfilesSearch, profilesPage, reportingScope])
 
   useEffect(() => {
     void loadOperationalReporting()
@@ -1891,6 +1961,22 @@ export default function AdminDashboard() {
               Available inventory and active products always show the current
               database state.
             </p>
+            <label className="mt-5 flex max-w-xs items-center justify-between gap-3 border border-black/15 px-3 py-2">
+              <span className="font-mono text-[0.6rem] uppercase text-black/50">
+                Reporting scope
+              </span>
+              <select
+                value={reportingScope}
+                onChange={(event) =>
+                  setReportingScope(event.target.value as ReportingScope)
+                }
+                className="bg-transparent font-mono text-xs uppercase outline-none"
+              >
+                <option value="combined">Combined</option>
+                <option value="real">Real</option>
+                <option value="synthetic">Synthetic</option>
+              </select>
+            </label>
             <form
               className="mt-5 flex flex-wrap items-end gap-3"
               onSubmit={applyOverviewRange}
@@ -2714,7 +2800,7 @@ export default function AdminDashboard() {
           </section>
 
           <div className={activeNav === "Suppliers" ? "" : "hidden"}>
-            <SupplierProcurement />
+            <SupplierProcurement reportingScope={reportingScope} />
           </div>
 
           <div className={activeNav === "Account" ? "" : "hidden"}>
