@@ -637,7 +637,7 @@ export default function AdminDashboard() {
   }, [dateFrom, dateTo, orderPage, paymentFilter, query, statusFilter])
 
   useEffect(() => {
-    void refreshDashboardData()
+    void refreshOrders()
   }, [refreshOrders])
 
   useEffect(() => {
