@@ -17,6 +17,7 @@ import {
   type OrderStatus,
 } from "../admin/orders"
 import { csvCell } from "../admin/csv"
+import ProductEditor from "../admin/ProductEditor"
 import SupplierProcurement from "../admin/SupplierProcurement"
 import AccountSettings from "../components/AccountSettings"
 
@@ -54,6 +55,7 @@ const ACTIVITY_PAGE_SIZE = 25
 const PROFILE_PAGE_SIZE = 25
 const SALES_PAGE_SIZE = 31
 const INVENTORY_HEALTH_PAGE_SIZE = 500
+const OVERVIEW_PAGE_SIZE = 500
 
 type ActivityStream = "payments" | "paymentEvents" | "shipments" | "returns" | "inventoryMovements" | "statusHistory" | "auditLog"
 
@@ -138,6 +140,10 @@ function dateOffset(offset: number) {
   date.setUTCHours(0, 0, 0, 0)
   date.setUTCDate(date.getUTCDate() - offset)
   return date.toISOString().slice(0, 10)
+}
+
+function firstDayOfCurrentMonth() {
+  return `${dateOffset(0).slice(0, 7)}-01`
 }
 
 function sanitizeProfileSearch(value: string) {
@@ -348,6 +354,8 @@ export default function AdminDashboard() {
   const [inventoryQuery, setInventoryQuery] = useState("")
 
   const [inventorySeriesFilter, setInventorySeriesFilter] = useState("all")
+  const [productEditorProduct, setProductEditorProduct] =
+    useState<Product | null | undefined>(undefined)
 
   const [query, setQuery] = useState("")
 
@@ -369,6 +377,22 @@ export default function AdminDashboard() {
 
   const [operationalLoading, setOperationalLoading] = useState(true)
   const [operationalError, setOperationalError] = useState("")
+  const [overviewStartInput, setOverviewStartInput] = useState(
+    firstDayOfCurrentMonth,
+  )
+  const [overviewEndInput, setOverviewEndInput] = useState(() => dateOffset(0))
+  const [overviewRange, setOverviewRange] = useState(() => ({
+    from: firstDayOfCurrentMonth(),
+    to: dateOffset(0),
+  }))
+  const [overviewRangeError, setOverviewRangeError] = useState("")
+  const [overviewMetrics, setOverviewMetrics] = useState({
+    orderCount: 0,
+    paidRevenue: 0,
+    paidToFulfill: 0,
+  })
+  const [overviewLoading, setOverviewLoading] = useState(true)
+  const [overviewError, setOverviewError] = useState("")
   const [operationalSummary, setOperationalSummary] = useState({
     total_orders: 0,
     pending_orders: 0,
@@ -515,9 +539,15 @@ export default function AdminDashboard() {
   const [profilesError, setProfilesError] = useState("")
   const [profilesSearch, setProfilesSearch] = useState("")
   const [appliedProfilesSearch, setAppliedProfilesSearch] = useState("")
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null)
+  const [profileContactDraft, setProfileContactDraft] = useState({
+    fullName: "",
+    phone: "",
+  })
 
   const ordersRequestId = useRef(0)
   const operationalRequestId = useRef(0)
+  const overviewRequestId = useRef(0)
   const salesRequestId = useRef(0)
   const activityRequestId = useRef(0)
   const profilesRequestId = useRef(0)
@@ -670,6 +700,69 @@ export default function AdminDashboard() {
         setOperationalLoading(false)
     }
   }, [])
+
+  const loadOverviewMetrics = useCallback(async () => {
+    const requestId = overviewRequestId.current + 1
+    overviewRequestId.current = requestId
+    setOverviewLoading(true)
+    setOverviewError("")
+    try {
+      const client = getSupabaseClient()
+      let offset = 0
+      let orderCount = 0
+      let paidRevenue = 0
+      let paidToFulfill = 0
+
+      for (;;) {
+        let query = client
+          .from("admin_v_sales_daily")
+          .select(
+            "sale_date, order_count, paid_revenue, paid_to_fulfill_count",
+            {
+              count: "exact",
+            },
+          )
+          .order("sale_date", { ascending: false })
+          .range(offset, offset + OVERVIEW_PAGE_SIZE - 1)
+        if (overviewRange.from)
+          query = query.gte("sale_date", overviewRange.from)
+        if (overviewRange.to) query = query.lte("sale_date", overviewRange.to)
+
+        const { data, error, count } = await query
+        if (error) throw error
+        if (requestId !== overviewRequestId.current) return
+        if (count === null) {
+          throw new Error("Unable to count overview sales records.")
+        }
+
+        const rows = data ?? []
+        for (const row of rows) {
+          orderCount += Number(row.order_count ?? 0)
+          paidRevenue += Number(row.paid_revenue ?? 0)
+          paidToFulfill += Number(row.paid_to_fulfill_count ?? 0)
+        }
+
+        if (offset + rows.length >= count) break
+        if (rows.length === 0) {
+          throw new Error("Overview pagination stopped before all rows loaded.")
+        }
+        offset += rows.length
+      }
+
+      if (requestId !== overviewRequestId.current) return
+      setOverviewMetrics({ orderCount, paidRevenue, paidToFulfill })
+    } catch (error) {
+      if (requestId !== overviewRequestId.current) return
+      setOverviewMetrics({ orderCount: 0, paidRevenue: 0, paidToFulfill: 0 })
+      setOverviewError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load date-range overview metrics.",
+      )
+    } finally {
+      if (requestId === overviewRequestId.current) setOverviewLoading(false)
+    }
+  }, [overviewRange])
 
   const loadSalesHistory = useCallback(async () => {
     const requestId = salesRequestId.current + 1
@@ -980,6 +1073,10 @@ export default function AdminDashboard() {
   }, [loadOperationalReporting])
 
   useEffect(() => {
+    void loadOverviewMetrics()
+  }, [loadOverviewMetrics])
+
+  useEffect(() => {
     void loadSalesHistory()
   }, [loadSalesHistory])
 
@@ -995,12 +1092,14 @@ export default function AdminDashboard() {
     await Promise.all([
       refreshOrders(),
       loadOperationalReporting(),
+      loadOverviewMetrics(),
       loadSalesHistory(),
       loadActivityHistory(),
       loadProfiles(),
     ])
   }, [
     loadActivityHistory,
+    loadOverviewMetrics,
     loadOperationalReporting,
     loadProfiles,
     loadSalesHistory,
@@ -1020,10 +1119,28 @@ export default function AdminDashboard() {
   }, [query, statusFilter, paymentFilter, dateFrom, dateTo])
 
   const now = new Date()
-  const paidRevenue = formatCurrency(
-    operationalSummary.current_month_paid_revenue,
-    "PHP",
-  )
+  const overviewDisplayMetrics = [
+    {
+      label: "Orders in range",
+      value: overviewMetrics.orderCount.toLocaleString(),
+    },
+    {
+      label: "Paid sales in range",
+      value: formatCurrency(overviewMetrics.paidRevenue, "PHP"),
+    },
+    {
+      label: "Paid to fulfill in range",
+      value: overviewMetrics.paidToFulfill.toLocaleString(),
+    },
+    {
+      label: "Available units now",
+      value: availableInventoryUnits.toLocaleString(),
+    },
+    {
+      label: "Active catalog products",
+      value: catalogProductCount.toLocaleString(),
+    },
+  ]
 
   const inventory = PRODUCTS.map((product) => ({
     product,
@@ -1128,6 +1245,25 @@ export default function AdminDashboard() {
   }
   const changeActivityPage = (stream: ActivityStream, page: number) => {
     setActivityPages((current) => ({ ...current, [stream]: page }))
+  }
+  const applyOverviewRange = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (
+      overviewStartInput &&
+      overviewEndInput &&
+      overviewStartInput > overviewEndInput
+    ) {
+      setOverviewRangeError("Start date must be on or before the end date.")
+      return
+    }
+    setOverviewRangeError("")
+    setOverviewRange({ from: overviewStartInput, to: overviewEndInput })
+  }
+  const showAllOverviewHistory = () => {
+    setOverviewStartInput("")
+    setOverviewEndInput("")
+    setOverviewRangeError("")
+    setOverviewRange({ from: "", to: "" })
   }
   const applySalesRange = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1302,6 +1438,47 @@ export default function AdminDashboard() {
         error instanceof Error
           ? error.message
           : "Unable to update the user role.",
+      )
+    } finally {
+      setSavingOrderId(null)
+    }
+  }
+
+  const updateCustomerContact = async (profileId: string) => {
+    const fullName = profileContactDraft.fullName.trim()
+    const phone = profileContactDraft.phone.trim()
+    if (fullName.length > 120 || phone.length > 40) {
+      setToast("Customer name or phone exceeds the allowed length.")
+      return
+    }
+
+    setSavingOrderId(profileId)
+    try {
+      const { error } = await getSupabaseClient().rpc(
+        "update_customer_contact",
+        {
+          p_profile_id: profileId,
+          p_full_name: fullName,
+          p_phone: phone,
+        },
+      )
+      if (error) throw error
+
+      setProfiles((current) =>
+        current.map((profile) =>
+          profile.id === profileId
+            ? { ...profile, full_name: fullName, phone }
+            : profile,
+        ),
+      )
+      setEditingProfileId(null)
+      setToast("Customer contact details updated.")
+      void refreshDashboardData()
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to update customer contact details.",
       )
     } finally {
       setSavingOrderId(null)
@@ -1518,7 +1695,11 @@ export default function AdminDashboard() {
         </nav>
         <div className="border-t border-white/10 p-4">
           <p className="mb-4 px-2 font-mono text-xs text-white/55">
-            Manager session
+            {accountRole === "manager"
+              ? "Manager · administrator access"
+              : accountRole === "admin"
+                ? "Administrator session"
+                : "Account session"}
           </p>
           <button
             onClick={() => void handleSignOut()}
@@ -1580,6 +1761,7 @@ export default function AdminDashboard() {
               disabled={
                 refreshing ||
                 operationalLoading ||
+                overviewLoading ||
                 salesLoading ||
                 activityLoading ||
                 profilesLoading
@@ -1588,6 +1770,7 @@ export default function AdminDashboard() {
             >
               {refreshing ||
               operationalLoading ||
+              overviewLoading ||
               salesLoading ||
               activityLoading ||
               profilesLoading
@@ -1623,40 +1806,73 @@ export default function AdminDashboard() {
               Store overview
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-black/60">
-              Inventory and order metrics are calculated from live operational
-              database records.
+              Order totals and paid revenue use the selected order-date range.
+              Available inventory and active products always show the current
+              database state.
+            </p>
+            <form
+              className="mt-5 flex flex-wrap items-end gap-3"
+              onSubmit={applyOverviewRange}
+            >
+              <label className="space-y-2">
+                <span className="block font-mono text-[0.6rem] uppercase text-black/50">
+                  From
+                </span>
+                <input
+                  type="date"
+                  max={overviewEndInput || undefined}
+                  value={overviewStartInput}
+                  onChange={(event) =>
+                    setOverviewStartInput(event.target.value)
+                  }
+                  className="border border-black/20 bg-transparent px-3 py-2.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-2">
+                <span className="block font-mono text-[0.6rem] uppercase text-black/50">
+                  To
+                </span>
+                <input
+                  type="date"
+                  min={overviewStartInput || undefined}
+                  value={overviewEndInput}
+                  onChange={(event) => setOverviewEndInput(event.target.value)}
+                  className="border border-black/20 bg-transparent px-3 py-2.5 font-mono text-xs"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={overviewLoading}
+                className="border border-black/20 px-4 py-2.5 font-mono text-xs uppercase hover:bg-black hover:text-white disabled:opacity-50"
+              >
+                Apply range
+              </button>
+              <button
+                type="button"
+                disabled={overviewLoading}
+                onClick={showAllOverviewHistory}
+                className="px-3 py-2.5 font-mono text-xs uppercase text-black/55 underline underline-offset-4 hover:text-black disabled:opacity-50"
+              >
+                All history
+              </button>
+            </form>
+            {overviewRangeError && (
+              <p role="alert" className="mt-3 font-mono text-xs text-red-800">
+                {overviewRangeError}
+              </p>
+            )}
+            {overviewError && (
+              <p role="alert" className="mt-3 font-mono text-xs text-red-800">
+                {overviewError}
+              </p>
+            )}
+            <p className="mt-3 font-mono text-[0.65rem] text-black/50">
+              {overviewRange.from || overviewRange.to
+                ? `Order dates: ${overviewRange.from || "any time"} through ${overviewRange.to || "today"}`
+                : "Showing all recorded order history."}
             </p>
             <div className="mt-7 grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-5">
-              {[
-                {
-                  label: "Orders this month",
-
-                  value:
-                    operationalSummary.current_month_orders.toLocaleString(),
-                },
-
-                {
-                  label: "Paid sales this month",
-
-                  value: paidRevenue,
-                },
-
-                {
-                  label: "Paid to fulfill",
-
-                  value:
-                    operationalSummary.current_month_paid_to_fulfill.toLocaleString(),
-                },
-
-                {
-                  label: "Available units",
-                  value: availableInventoryUnits.toLocaleString(),
-                },
-                {
-                  label: "Catalog products",
-                  value: catalogProductCount.toLocaleString(),
-                },
-              ].map((metric) => (
+              {overviewDisplayMetrics.map((metric) => (
                 <article
                   key={metric.label}
                   className="border-b border-r border-black/15 bg-white/45 p-5 sm:p-6"
@@ -1664,8 +1880,15 @@ export default function AdminDashboard() {
                   <p className="font-mono text-[0.65rem] uppercase tracking-wider text-black/50">
                     {metric.label}
                   </p>
-                  <p className="mt-5 font-display text-3xl font-black">
-                    {metric.value}
+                  <p
+                    className="mt-5 font-display text-3xl font-black"
+                    aria-live="polite"
+                  >
+                    {overviewLoading
+                      ? "Loading…"
+                      : overviewError
+                        ? "Unavailable"
+                        : metric.value}
                   </p>
                 </article>
               ))}
@@ -2105,23 +2328,34 @@ export default function AdminDashboard() {
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                   <div>
                     <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-                      LOXADA A.C.M. anime archive
+                      Live catalog · Supabase
                     </p>
                     <h3 className="mt-1 font-display text-xl font-black uppercase">
                       {PRODUCTS.length} catalog products
                     </h3>
                     <p className="mt-2 max-w-xl text-sm leading-6 text-black/55">
-                      Ten series with five products each. Review product
-                      specifications, supplier inventory, and final production
-                      details before a commercial launch.
+                      Products and series below are read from the live catalog.
+                      Add or edit product details and images here; adjust stock
+                      using the inventory controls.
                     </p>
                   </div>
-                  <Link
-                    to="/series"
-                    className="self-start border border-black/20 px-4 py-2.5 font-mono text-xs uppercase tracking-wider transition-colors hover:bg-black hover:text-white"
-                  >
-                    View collections
-                  </Link>
+                  <div className="flex flex-wrap gap-2">
+                    {(accountRole === "admin" || accountRole === "manager") && (
+                      <button
+                        type="button"
+                        onClick={() => setProductEditorProduct(null)}
+                        className="border border-black bg-black px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-white transition-colors hover:bg-black/80"
+                      >
+                        Add product
+                      </button>
+                    )}
+                    <Link
+                      to="/series"
+                      className="border border-black/20 px-4 py-2.5 font-mono text-xs uppercase tracking-wider transition-colors hover:bg-black hover:text-white"
+                    >
+                      View collections
+                    </Link>
+                  </div>
                 </div>
                 <div className="mt-5 grid grid-cols-2 gap-px border-l border-t border-black/10 sm:grid-cols-3 lg:grid-cols-5">
                   {seriesCatalog.map(({ series, count }) => (
@@ -2133,12 +2367,39 @@ export default function AdminDashboard() {
                         {series.name}
                       </p>
                       <p className="mt-2 font-display text-xl font-black">
-                        {count} / 5
+                        {count}
+                      </p>
+                      <p className="font-mono text-[0.55rem] uppercase text-black/40">
+                        products
                       </p>
                     </div>
                   ))}
                 </div>
               </div>
+              {productEditorProduct !== undefined && (
+                <div className="border-b border-black/10 p-4 sm:p-6">
+                  <ProductEditor
+                    product={productEditorProduct}
+                    onClose={() => setProductEditorProduct(undefined)}
+                    onSaved={async () => {
+                      try {
+                        await Promise.all([
+                          hydrateProductCatalog(),
+                          loadOperationalReporting(),
+                        ])
+                        void loadActivityHistory()
+                        setToast("Product catalog updated.")
+                      } catch (error) {
+                        setToast(
+                          error instanceof Error
+                            ? `Product saved, but dashboard refresh failed: ${error.message}`
+                            : "Product saved, but dashboard refresh failed.",
+                        )
+                      }
+                    }}
+                  />
+                </div>
+              )}
               {lowStockVariants.length ? (
                 <div className="divide-y divide-black/10">
                   {lowStockVariants.map(({ product, size, count }) => (
@@ -2284,6 +2545,18 @@ export default function AdminDashboard() {
                                   <p className="font-mono text-[0.65rem] text-black/50">
                                     {product.series} · {count} total units
                                   </p>
+                                  {(accountRole === "admin" ||
+                                    accountRole === "manager") && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setProductEditorProduct(product)
+                                      }
+                                      className="mt-1 font-mono text-[0.6rem] uppercase underline underline-offset-2"
+                                    >
+                                      Edit product
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -2412,9 +2685,9 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <p className="mt-3 font-mono text-[0.65rem] leading-5 text-black/50">
-                {accountRole === "admin"
-                  ? "Role changes are recorded. Your own role cannot be changed here."
-                  : "Only administrators can change roles. Role changes are recorded."}
+                Managers and administrators can search accounts, edit customer
+                contact details, and change account roles. Passwords, sign-in
+                access, and account deletion are not managed here.
               </p>
               <form
                 className="mt-5 flex flex-wrap items-end gap-3"
@@ -2471,13 +2744,14 @@ export default function AdminDashboard() {
                 </p>
               ) : (
                 <div className="mt-5 overflow-x-auto">
-                  <table className="w-full min-w-[44rem] text-left">
+                  <table className="w-full min-w-[52rem] text-left">
                     <thead>
                       <tr className="border-b border-black/10 font-mono text-[0.6rem] uppercase text-black/50">
                         <th className="px-3 py-3 font-normal">Name</th>
                         <th className="px-3 py-3 font-normal">Phone</th>
                         <th className="px-3 py-3 font-normal">Role</th>
                         <th className="px-3 py-3 font-normal">Created</th>
+                        <th className="px-3 py-3 font-normal">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2486,12 +2760,45 @@ export default function AdminDashboard() {
                           key={profile.id}
                           className="border-b border-black/10 text-sm last:border-0"
                         >
-                          <td className="px-3 py-3">{profile.full_name}</td>
+                          <td className="px-3 py-3">
+                            {editingProfileId === profile.id ? (
+                              <input
+                                aria-label={`Customer name for ${profile.full_name}`}
+                                value={profileContactDraft.fullName}
+                                maxLength={120}
+                                onChange={(event) =>
+                                  setProfileContactDraft((current) => ({
+                                    ...current,
+                                    fullName: event.target.value,
+                                  }))
+                                }
+                                className="w-full min-w-40 border border-black/20 bg-transparent px-2 py-1 font-mono text-xs"
+                              />
+                            ) : (
+                              profile.full_name
+                            )}
+                          </td>
                           <td className="px-3 py-3 font-mono text-xs">
-                            {profile.phone || "—"}
+                            {editingProfileId === profile.id ? (
+                              <input
+                                aria-label={`Customer phone for ${profile.full_name}`}
+                                value={profileContactDraft.phone}
+                                maxLength={40}
+                                onChange={(event) =>
+                                  setProfileContactDraft((current) => ({
+                                    ...current,
+                                    phone: event.target.value,
+                                  }))
+                                }
+                                className="w-full min-w-32 border border-black/20 bg-transparent px-2 py-1 font-mono text-xs"
+                              />
+                            ) : (
+                              profile.phone || "—"
+                            )}
                           </td>
                           <td className="px-3 py-3">
-                            {accountRole === "admin" ? (
+                            {accountRole === "admin" ||
+                            accountRole === "manager" ? (
                               <select
                                 value={profile.role}
                                 disabled={
@@ -2526,12 +2833,55 @@ export default function AdminDashboard() {
                           <td className="px-3 py-3 font-mono text-xs text-black/55">
                             {formatDate(profile.created_at)}
                           </td>
+                          <td className="px-3 py-3">
+                            {(accountRole === "admin" ||
+                              accountRole === "manager") &&
+                              profile.role === "customer" &&
+                              (editingProfileId === profile.id ? (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={savingOrderId === profile.id}
+                                    onClick={() =>
+                                      void updateCustomerContact(profile.id)
+                                    }
+                                    className="border border-black/20 px-2 py-1 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                                  >
+                                    {savingOrderId === profile.id
+                                      ? "Saving…"
+                                      : "Save"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={savingOrderId === profile.id}
+                                    onClick={() => setEditingProfileId(null)}
+                                    className="font-mono text-[0.6rem] uppercase text-black/55 underline underline-offset-2"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingProfileId(profile.id)
+                                    setProfileContactDraft({
+                                      fullName: profile.full_name,
+                                      phone: profile.phone,
+                                    })
+                                  }}
+                                  className="border border-black/20 px-2 py-1 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white"
+                                >
+                                  Edit contact
+                                </button>
+                              ))}
+                          </td>
                         </tr>
                       ))}
                       {profiles.length === 0 && !profilesError && (
                         <tr>
                           <td
-                            colSpan={4}
+                            colSpan={5}
                             className="px-3 py-8 text-center font-mono text-xs text-black/55"
                           >
                             No matching profiles.

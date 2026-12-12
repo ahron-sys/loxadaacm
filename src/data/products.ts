@@ -11,6 +11,8 @@ export type Audience = "Men" | "Women"
 export interface Product {
   id: number
 
+  slug?: string
+
   name: string
 
   series: string
@@ -459,6 +461,8 @@ export async function hydrateProductCatalog(): Promise<void> {
 
     return {
       id: row.id,
+
+      slug: row.slug,
 
       name: row.name,
 
