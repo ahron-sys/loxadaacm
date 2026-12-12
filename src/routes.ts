@@ -1,10 +1,7 @@
 import { createElement } from "react"
 import { createBrowserRouter } from "react-router"
 import Layout from "./components/Layout"
-import {
-  redirectInviteToPasswordSetup,
-  requireAdmin,
-} from "./admin/auth"
+import { redirectInviteToPasswordSetup, requireAdmin } from "./admin/auth"
 import { PRODUCTS, SERIES_LIST } from "./data/products"
 import RouteError from "./pages/RouteError"
 
