@@ -17,6 +17,11 @@ import {
   type AdminOrder,
   type OrderStatus,
 } from "../admin/orders"
+import {
+  aggregateMonthlySales,
+  summarizeMonthlySales,
+  type DailySalesRecord,
+} from "../admin/salesAnalytics"
 import { csvCell } from "../admin/csv"
 import SupplierProcurement from "../admin/SupplierProcurement"
 import AccountSettings from "../components/AccountSettings"
@@ -54,6 +59,7 @@ const ORDER_PAGE_SIZE = 25
 const ACTIVITY_PAGE_SIZE = 25
 const PROFILE_PAGE_SIZE = 25
 const SALES_PAGE_SIZE = 31
+const SALES_ANALYTICS_PAGE_SIZE = 500
 const INVENTORY_HEALTH_PAGE_SIZE = 500
 const OVERVIEW_PAGE_SIZE = 500
 const REPORTING_START = "2024-01-01"
@@ -509,11 +515,8 @@ export default function AdminDashboard() {
   const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
   const [availableInventoryUnits, setAvailableInventoryUnits] = useState(0)
   const [catalogProductCount, setCatalogProductCount] = useState(0)
-  const [operationalSales, setOperationalSales] = useState<{
-    sale_date: string
-    paid_order_count: number
-    paid_revenue: number
-  }[]>([])
+  const [salesAnalysisRows, setSalesAnalysisRows] =
+    useState<DailySalesRecord[]>([])
   const [salesPage, setSalesPage] = useState(0)
   const [salesCount, setSalesCount] = useState(0)
   const [salesLoading, setSalesLoading] = useState(true)
@@ -898,37 +901,45 @@ export default function AdminDashboard() {
           : reportingScope === "synthetic"
             ? "admin_v_sales_daily_synthetic"
             : "admin_v_sales_daily"
-      let salesQuery = client
-        .from(salesView)
-        .select("sale_date, paid_order_count, paid_revenue", {
-          count: "exact",
-        })
-        .order("sale_date", { ascending: false })
-        .range(
-          salesPage * SALES_PAGE_SIZE,
-          (salesPage + 1) * SALES_PAGE_SIZE - 1,
-        )
-      if (salesRange.from)
-        salesQuery = salesQuery.gte("sale_date", salesRange.from)
-      if (salesRange.to) salesQuery = salesQuery.lte("sale_date", salesRange.to)
+      const allRows: DailySalesRecord[] = []
+      let offset = 0
+      let count: number | null = null
+      for (;;) {
+        let query = client
+          .from(salesView)
+          .select("sale_date, paid_order_count, paid_revenue", {
+            count: "exact",
+          })
+          .order("sale_date", { ascending: false })
+          .range(offset, offset + SALES_ANALYTICS_PAGE_SIZE - 1)
+        if (salesRange.from) query = query.gte("sale_date", salesRange.from)
+        if (salesRange.to) query = query.lte("sale_date", salesRange.to)
 
-      const { data, error, count } = await salesQuery
-      if (error) throw error
+        const { data, error, count: resultCount } = await query
+        if (error) throw error
+        if (requestId !== salesRequestId.current) return
+        if (resultCount === null) {
+          throw new Error("Unable to count daily sales records.")
+        }
+
+        count = resultCount
+        const rows = data ?? []
+        allRows.push(...rows)
+        if (offset + rows.length >= resultCount) break
+        if (rows.length === 0) {
+          throw new Error(
+            "Sales history pagination stopped before all rows loaded.",
+          )
+        }
+        offset += rows.length
+      }
+
       if (requestId !== salesRequestId.current) return
-      if (count === null) {
-        throw new Error("Unable to count daily sales records.")
-      }
-
-      setSalesCount(count)
-      const lastPage = Math.max(0, Math.ceil(count / SALES_PAGE_SIZE) - 1)
-      if (salesPage > lastPage) {
-        setSalesPage(lastPage)
-        return
-      }
-      setOperationalSales(data ?? [])
+      setSalesCount(count ?? 0)
+      setSalesAnalysisRows(allRows)
     } catch (error) {
       if (requestId !== salesRequestId.current) return
-      setOperationalSales([])
+      setSalesAnalysisRows([])
       setSalesCount(0)
       setSalesError(
         error instanceof Error
@@ -938,7 +949,7 @@ export default function AdminDashboard() {
     } finally {
       if (requestId === salesRequestId.current) setSalesLoading(false)
     }
-  }, [salesPage, salesRange, reportingScope])
+  }, [salesRange, reportingScope])
 
   const loadActivityHistory = useCallback(async () => {
     const requestId = activityRequestId.current + 1
@@ -1388,61 +1399,45 @@ export default function AdminDashboard() {
 
   const pageCount = Math.max(1, Math.ceil(matchingOrderCount / ORDER_PAGE_SIZE))
 
-  const salesByDate = useMemo(
+  const monthlySales = useMemo(
     () =>
-      new Map(
-        operationalSales.map((row) => [
-          row.sale_date,
-          {
-            paidOrders: Number(row.paid_order_count ?? 0),
-            paidRevenue: Number(row.paid_revenue ?? 0),
-          },
-        ]),
-      ),
-    [operationalSales],
+      aggregateMonthlySales(salesAnalysisRows, salesRange.from, salesRange.to),
+    [salesAnalysisRows, salesRange],
+  )
+  const salesInsights = useMemo(
+    () => summarizeMonthlySales(monthlySales),
+    [monthlySales],
   )
   const salesPageCount = Math.ceil(salesCount / SALES_PAGE_SIZE)
 
+  useEffect(() => {
+    const lastPage = Math.max(0, salesPageCount - 1)
+    if (salesPage > lastPage) setSalesPage(lastPage)
+  }, [salesPage, salesPageCount])
+
   const recentDailySales = useMemo(() => {
-    const pageRows = [...operationalSales].sort((left, right) =>
-      left.sale_date.localeCompare(right.sale_date),
-    )
-    const firstRowDate = pageRows[0]?.sale_date
-    const lastRowDate = pageRows[pageRows.length - 1]?.sale_date
-    const oldestPage = salesPage === salesPageCount - 1
-    const newestPage = salesPage === 0
-    const firstDate =
-      oldestPage && salesRange.from ? salesRange.from : firstRowDate
-    const lastDate = newestPage && salesRange.to ? salesRange.to : lastRowDate
-    if (!firstDate || !lastDate || firstDate > lastDate) return []
+    const pageRows = salesAnalysisRows
+      .slice(salesPage * SALES_PAGE_SIZE, (salesPage + 1) * SALES_PAGE_SIZE)
+      .sort((left, right) => left.sale_date.localeCompare(right.sale_date))
+    return pageRows.map((row) => ({
+      date: row.sale_date,
+      paidOrders: Number(row.paid_order_count ?? 0),
+      paidRevenue: Number(row.paid_revenue ?? 0),
+    }))
+  }, [salesAnalysisRows, salesPage])
 
-    const days: {
-      date: string
-      paidOrders: number
-      paidRevenue: number
-    }[] = []
-    const date = new Date(`${firstDate}T00:00:00.000Z`)
-    const end = new Date(`${lastDate}T00:00:00.000Z`)
-
-    while (date <= end) {
-      const dateKey = date.toISOString().slice(0, 10)
-      const sales = salesByDate.get(dateKey)
-      days.push({
-        date: dateKey,
-        paidOrders: sales?.paidOrders ?? 0,
-        paidRevenue: sales?.paidRevenue ?? 0,
-      })
-      date.setUTCDate(date.getUTCDate() + 1)
-    }
-
-    return days
-  }, [salesByDate, operationalSales, salesPage, salesPageCount, salesRange])
-
-  const maxDailyOrders = Math.max(
+  const maxMonthlyRevenue = Math.max(
     1,
 
-    ...recentDailySales.map((day) => day.paidOrders),
+    ...monthlySales.map((month) => month.paidRevenue),
   )
+  const monthlySalesLabel = (month: string) => {
+    const [year, monthNumber] = month.split("-").map(Number)
+    return new Date(Date.UTC(year, monthNumber - 1, 1)).toLocaleDateString(
+      "en-PH",
+      { month: "short", timeZone: "UTC" },
+    )
+  }
   const navigateToSection = (label: string) => {
     setActiveNav(label)
 
@@ -3218,10 +3213,10 @@ export default function AdminDashboard() {
             } scroll-mt-24 border border-black/15 bg-white/45 p-5 sm:p-6`}
           >
             <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-              Database-backed sales history · 31 recorded dates per page
+              Database-backed historical sales · monthly trend and daily records
             </p>
             <h2 className="mt-1 font-display text-2xl font-black uppercase">
-              Paid orders by day
+              Sales analytics
             </h2>
             <form
               className="mt-5 flex flex-wrap items-end gap-3"
@@ -3278,10 +3273,9 @@ export default function AdminDashboard() {
             <p className="mt-4 font-mono text-xs text-black/55">
               Showing {recentDailySales[0]?.date ?? "no recorded date"} through{" "}
               {recentDailySales[recentDailySales.length - 1]?.date ??
-                "no recorded date"}
-              . {salesCount.toLocaleString()} dates with order records match
-              this range; dates without orders are omitted. Paid revenue is
-              shown in PHP.
+                "no recorded date"}{" "}
+              on this daily-record page. {salesCount.toLocaleString()} dates
+              with order records match this range. Paid revenue is shown in PHP.
             </p>
             {salesRange.to === REPORTING_END && (
               <p className="mt-2 font-mono text-[0.65rem] text-amber-800">
@@ -3292,42 +3286,133 @@ export default function AdminDashboard() {
               <p className="mt-5 border border-black/10 px-4 py-6 font-mono text-xs text-black/55">
                 Loading sales history…
               </p>
-            ) : recentDailySales.length > 0 ? (
+            ) : salesError ? (
+              <p className="mt-5 border border-black/10 px-4 py-6 font-mono text-xs text-red-800">
+                Historical sales analytics are unavailable because the data
+                request failed.
+              </p>
+            ) : monthlySales.length > 0 ? (
               <>
-                <div className="mt-4 overflow-x-auto">
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <article className="border border-black/10 p-4">
+                    <p className="font-mono text-[0.6rem] uppercase text-black/50">
+                      Paid revenue
+                    </p>
+                    <p className="mt-2 font-display text-xl font-black">
+                      {formatCurrency(salesInsights.totalPaidRevenue, "PHP")}
+                    </p>
+                  </article>
+                  <article className="border border-black/10 p-4">
+                    <p className="font-mono text-[0.6rem] uppercase text-black/50">
+                      Paid orders
+                    </p>
+                    <p className="mt-2 font-display text-xl font-black">
+                      {salesInsights.totalPaidOrders.toLocaleString()}
+                    </p>
+                  </article>
+                  <article className="border border-black/10 p-4">
+                    <p className="font-mono text-[0.6rem] uppercase text-black/50">
+                      Average paid order
+                    </p>
+                    <p className="mt-2 font-display text-xl font-black">
+                      {formatCurrency(salesInsights.averageOrderValue, "PHP")}
+                    </p>
+                  </article>
+                  <article className="border border-black/10 p-4">
+                    <p className="font-mono text-[0.6rem] uppercase text-black/50">
+                      Strongest month
+                    </p>
+                    <p className="mt-2 font-display text-xl font-black">
+                      {salesInsights.strongestMonth
+                        ? `${monthlySalesLabel(salesInsights.strongestMonth.month)} ${salesInsights.strongestMonth.month.slice(0, 4)}`
+                        : "—"}
+                    </p>
+                    <p className="mt-1 font-mono text-[0.65rem] text-black/55">
+                      {salesInsights.strongestMonth
+                        ? `${formatCurrency(salesInsights.strongestMonth.paidRevenue, "PHP")} · ${(salesInsights.strongestMonthRevenueShare * 100).toFixed(1)}% of period revenue`
+                        : "No paid revenue recorded"}
+                    </p>
+                  </article>
+                </div>
+                <section
+                  className="mt-5 border border-black/10 p-4"
+                  aria-label="Historical sales interpretation"
+                >
+                  <h3 className="font-display text-sm font-bold uppercase">
+                    Historical interpretation
+                  </h3>
+                  {salesInsights.totalPaidOrders > 0 ? (
+                    <p className="mt-2 font-mono text-xs leading-6 text-black/65">
+                      {salesInsights.totalPaidOrders.toLocaleString()} paid
+                      orders generated{" "}
+                      {formatCurrency(salesInsights.totalPaidRevenue, "PHP")} in
+                      the selected period, averaging{" "}
+                      {formatCurrency(salesInsights.averageOrderValue, "PHP")}{" "}
+                      per paid order.{" "}
+                      {salesInsights.strongestMonth
+                        ? `${monthlySalesLabel(salesInsights.strongestMonth.month)} ${salesInsights.strongestMonth.month.slice(0, 4)} was the strongest month at ${formatCurrency(salesInsights.strongestMonth.paidRevenue, "PHP")} (${(salesInsights.strongestMonthRevenueShare * 100).toFixed(1)}% of period revenue).`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="mt-2 font-mono text-xs leading-6 text-black/65">
+                      No paid orders or paid revenue were recorded in the
+                      selected period. This summarizes stored paid-sales data;
+                      it does not infer demand from unpaid or cancelled orders.
+                    </p>
+                  )}
+                  <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/45">
+                    Based on the selected reporting scope and date range. In
+                    Combined scope, this includes real and synthetic records; it
+                    is descriptive, not a forecast.
+                  </p>
+                </section>
+                <div className="mt-5 overflow-x-auto border border-black/10 p-3">
                   <div
-                    className="grid h-48 items-end gap-1 border-b border-black/20 sm:gap-2"
+                    className="grid h-44 items-end gap-1 border-b border-black/20"
                     style={{
-                      gridTemplateColumns: `repeat(${recentDailySales.length}, minmax(1.5rem, 1fr))`,
-                      minWidth: `${recentDailySales.length * 24}px`,
+                      gridTemplateColumns: `repeat(${monthlySales.length}, minmax(0, 1fr))`,
+                      minWidth: `${Math.min(monthlySales.length, 48) * 18}px`,
                     }}
                     role="img"
-                    aria-label={`Daily count of paid orders from ${recentDailySales[0].date} through ${recentDailySales[recentDailySales.length - 1].date}`}
+                    aria-label={`Monthly paid revenue from ${monthlySales[0].month} through ${monthlySales[monthlySales.length - 1].month}`}
                   >
-                    {recentDailySales.map((day) => (
+                    {monthlySales.map((month, index) => (
                       <div
-                        key={day.date}
-                        className="group relative flex h-full items-end"
-                        title={`${day.date}: ${day.paidOrders} paid orders`}
+                        key={month.month}
+                        className="group relative flex h-full flex-col items-center justify-end"
+                        title={`${month.month}: ${month.paidOrders} paid orders · ${formatCurrency(month.paidRevenue, "PHP")}`}
                       >
                         <div
-                          className="w-full bg-black/25 transition-colors group-hover:bg-black"
+                          className="w-full bg-black/30 transition-colors group-hover:bg-black"
                           style={{
                             height: `${
-                              day.paidOrders
+                              month.paidRevenue
                                 ? Math.max(
                                     4,
-                                    (day.paidOrders / maxDailyOrders) * 100,
+                                    (month.paidRevenue / maxMonthlyRevenue) *
+                                      100,
                                   )
                                 : 1
                             }%`,
                           }}
                         />
+                        {(index === 0 ||
+                          month.month.endsWith("-01") ||
+                          index === monthlySales.length - 1) && (
+                          <span className="absolute -bottom-5 whitespace-nowrap font-mono text-[0.55rem] text-black/50">
+                            {monthlySalesLabel(month.month)}{" "}
+                            {month.month.slice(2, 4)}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="mt-5 max-h-80 overflow-auto border border-black/10">
+                <div className="mt-8 max-h-80 overflow-auto border border-black/10">
+                  <p className="border-b border-black/10 px-3 py-2 font-mono text-[0.6rem] uppercase text-black/50">
+                    Daily paid sales · {salesPage + 1} of{" "}
+                    {Math.max(salesPageCount, 1)} pages
+                  </p>
                   <table className="w-full text-left font-mono text-xs">
                     <thead className="sticky top-0 bg-[#f2f1ed]">
                       <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
@@ -3351,13 +3436,24 @@ export default function AdminDashboard() {
                           </td>
                         </tr>
                       ))}
+                      {recentDailySales.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={3}
+                            className="px-3 py-6 text-center text-black/50"
+                          >
+                            No daily sales records match this range.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
               </>
             ) : (
               <p className="mt-5 border border-black/10 px-4 py-6 font-mono text-xs text-black/55">
-                No orders were recorded in this date range.
+                No daily sales records match this date range and reporting
+                scope.
               </p>
             )}
             <RecordPagination
