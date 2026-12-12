@@ -12,6 +12,7 @@ import { Link, useNavigate, useSearchParams } from "react-router"
 import { endAdminSession } from "../admin/auth"
 
 import {
+  canSetOrderStatus,
   readAdminOrders,
   type AdminOrder,
   type OrderStatus,
@@ -228,16 +229,6 @@ function RecordPagination({
         </button>
       </div>
     </div>
-  )
-}
-
-function canSetOrderStatus(order: AdminOrder, status: OrderStatus) {
-  if (status === order.status) return true
-  if (status !== "shipped" && status !== "delivered") return true
-
-  return (
-    order.paymentStatus === "paid" ||
-    (order.paymentMethod === "cod" && order.paymentStatus === "pending")
   )
 }
 
@@ -2213,7 +2204,7 @@ export default function AdminDashboard() {
                         </label>
                         {!canSetOrderStatus(order, "shipped") && (
                           <p className="mt-1 max-w-36 font-mono text-[0.55rem] leading-4 text-black/50">
-                            Payment required before shipping.
+                            Payment required before confirmation or shipping.
                           </p>
                         )}
                       </td>

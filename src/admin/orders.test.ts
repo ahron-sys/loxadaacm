@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { readAdminOrders } from "./orders"
+import { canSetOrderStatus, readAdminOrders } from "./orders"
 
 const validOrder = {
   id: "order-id",
@@ -31,9 +31,7 @@ const validOrder = {
 
   created_at: "2026-11-25T10:00:00Z",
 
-  order_items: [
-    { id: "item-id", product_name: "Archive Hoodie", quantity: 2 },
-  ],
+  order_items: [{ id: "item-id", product_name: "Archive Hoodie", quantity: 2 }],
 }
 
 describe("readAdminOrders", () => {
@@ -68,9 +66,7 @@ describe("readAdminOrders", () => {
 
         createdAt: "2026-11-25T10:00:00Z",
 
-        items: [
-          { id: "item-id", productName: "Archive Hoodie", quantity: 2 },
-        ],
+        items: [{ id: "item-id", productName: "Archive Hoodie", quantity: 2 }],
       },
     ])
   })
@@ -111,5 +107,65 @@ describe("readAdminOrders", () => {
         },
       ]),
     ).toThrow("invalid order item")
+  })
+})
+
+describe("canSetOrderStatus", () => {
+  it("blocks unpaid non-COD orders from confirmation and fulfillment", () => {
+    const [order] = readAdminOrders([
+      {
+        ...validOrder,
+        status: "pending",
+        payment_status: "pending",
+        payment_method: "gcash",
+      },
+    ])
+
+    expect(canSetOrderStatus(order, "confirmed")).toBe(false)
+    expect(canSetOrderStatus(order, "processing")).toBe(false)
+    expect(canSetOrderStatus(order, "shipped")).toBe(false)
+    expect(canSetOrderStatus(order, "delivered")).toBe(false)
+    expect(canSetOrderStatus(order, "cancelled")).toBe(true)
+  })
+
+  it("preserves COD progression while payment is collected on delivery", () => {
+    const [order] = readAdminOrders([
+      {
+        ...validOrder,
+        status: "pending",
+        payment_status: "pending",
+        payment_method: "cod",
+      },
+    ])
+
+    expect(canSetOrderStatus(order, "confirmed")).toBe(true)
+    expect(canSetOrderStatus(order, "shipped")).toBe(true)
+  })
+
+  it("blocks COD orders with a failed payment", () => {
+    const [order] = readAdminOrders([
+      {
+        ...validOrder,
+        status: "pending",
+        payment_status: "failed",
+        payment_method: "cod",
+      },
+    ])
+
+    expect(canSetOrderStatus(order, "confirmed")).toBe(false)
+  })
+
+  it("allows paid non-COD orders to progress", () => {
+    const [order] = readAdminOrders([
+      {
+        ...validOrder,
+        status: "pending",
+        payment_status: "paid",
+        payment_method: "card",
+      },
+    ])
+
+    expect(canSetOrderStatus(order, "confirmed")).toBe(true)
+    expect(canSetOrderStatus(order, "shipped")).toBe(true)
   })
 })

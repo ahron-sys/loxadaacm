@@ -36,6 +36,27 @@ export interface AdminOrder {
   items: AdminOrderItem[]
 }
 
+export function canSetOrderStatus(
+  order: Pick<AdminOrder, "status" | "paymentStatus" | "paymentMethod">,
+  status: OrderStatus,
+): boolean {
+  if (status === order.status) return true
+
+  if (
+    status !== "confirmed" &&
+    status !== "processing" &&
+    status !== "shipped" &&
+    status !== "delivered"
+  ) {
+    return true
+  }
+
+  return (
+    order.paymentStatus === "paid" ||
+    (order.paymentMethod === "cod" && order.paymentStatus === "pending")
+  )
+}
+
 const ORDER_STATUSES = new Set<OrderStatus>([
   "pending",
 
