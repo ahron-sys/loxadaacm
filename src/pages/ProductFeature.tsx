@@ -54,7 +54,7 @@ function FeatureHeader({
   title: string
 }) {
   return (
-    <header className="border-b border-site-border bg-site-bg/95 px-4 py-5 backdrop-blur-sm sm:px-8">
+    <header className="border-b border-site-border bg-site-bg px-4 py-5 backdrop-blur-sm sm:px-8">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="font-mono text-[0.65rem] uppercase tracking-[0.2em] text-site-muted">
@@ -66,7 +66,7 @@ function FeatureHeader({
         </div>
         <Link
           to={`/product/${productId}`}
-          className="shrink-0 border border-site-border px-4 py-2 font-mono text-xs uppercase tracking-wider text-site-fg transition-colors hover:border-site-fg hover:bg-site-fg hover:text-site-bg"
+          className="shrink-0 border border-site-border px-4 py-2 font-mono text-xs uppercase tracking-wider text-site-fg transition-colors hover:border-black hover:bg-black hover:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black"
         >
           Back to product
         </Link>
@@ -112,7 +112,7 @@ export default function ProductFeature() {
 
   if (feature === "full-view") {
     return (
-      <div className="min-h-[calc(100vh-5rem)] bg-[#0b0b0b] text-white">
+      <div className="min-h-[calc(100vh-5rem)] bg-site-bg text-site-fg">
         <FeatureHeader
           productId={product.id}
           productName={product.name}
@@ -120,7 +120,7 @@ export default function ProductFeature() {
           title="Full view"
         />
         <main className="mx-auto flex min-h-[calc(100vh-10rem)] max-w-7xl flex-col px-4 py-6 sm:px-8 sm:py-10">
-          <div className="flex min-h-0 flex-1 items-center justify-center rounded-sm border border-white/10 bg-[#f5f4f0] p-4 sm:p-8">
+          <div className="flex min-h-0 flex-1 items-center justify-center rounded-sm border border-site-border bg-site-card p-4 sm:p-8">
             <ImageWithFallback
               src={product.images[activeImage]}
               alt={`${product.name}, view ${activeImage + 1}`}
@@ -139,11 +139,11 @@ export default function ProductFeature() {
                       product.images.length,
                   )
                 }
-                className="border border-white/20 px-5 py-3 font-mono text-xs uppercase tracking-wider transition-colors hover:bg-white hover:text-black"
+                className="border border-site-border px-5 py-3 font-mono text-xs uppercase tracking-wider text-site-fg transition-colors hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black"
               >
                 Previous
               </button>
-              <p className="font-mono text-xs text-white/55">
+              <p className="font-mono text-xs text-site-muted">
                 {activeImage + 1} / {product.images.length}
               </p>
               <button
@@ -151,7 +151,7 @@ export default function ProductFeature() {
                 onClick={() =>
                   changeImage((activeImage + 1) % product.images.length)
                 }
-                className="border border-white/20 px-5 py-3 font-mono text-xs uppercase tracking-wider transition-colors hover:bg-white hover:text-black"
+                className="border border-site-border px-5 py-3 font-mono text-xs uppercase tracking-wider text-site-fg transition-colors hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black"
               >
                 Next
               </button>
