@@ -22,8 +22,8 @@ function getErrorContent(error: unknown) {
   }
 
   return {
-    code: "500",
-    eyebrow: "SYSTEM / INTERRUPTED",
+    code: "APP",
+    eyebrow: "APPLICATION / ERROR",
     title: "Signal temporarily lost.",
     message:
       "An unexpected application error interrupted this view. Retry now or return to a stable page.",
@@ -34,6 +34,10 @@ export default function RouteError() {
   const error = useRouteError()
   const content = getErrorContent(error)
   const isAdminRoute = window.location.pathname.startsWith("/admin")
+  const isAdminLogin = window.location.pathname === "/admin/login"
+  const recoveryPath = isAdminRoute && !isAdminLogin ? "/admin/login" : "/"
+  const recoveryLabel =
+    isAdminRoute && !isAdminLogin ? "Manager login" : "Return to store"
 
   return (
     <main className="relative flex min-h-screen overflow-hidden bg-site-bg text-site-fg">
@@ -88,10 +92,10 @@ export default function RouteError() {
                   Retry page
                 </button>
                 <Link
-                  to={isAdminRoute ? "/admin/login" : "/"}
+                  to={recoveryPath}
                   className="border border-site-border px-7 py-3.5 text-center font-display text-xs font-bold uppercase tracking-[0.16em] transition-colors hover:border-site-fg"
                 >
-                  {isAdminRoute ? "Manager login" : "Return home"}
+                  {recoveryLabel}
                 </Link>
                 {!isAdminRoute && (
                   <Link
@@ -107,7 +111,7 @@ export default function RouteError() {
 
           <div className="flex flex-col justify-between gap-2 border-t border-site-border px-5 py-4 font-mono text-[0.6rem] uppercase tracking-wider text-site-muted sm:flex-row sm:px-7">
             <span>Your local cart and preferences remain stored</span>
-            <span>Error reference / {content.code}</span>
+            <span>Error type / {content.code}</span>
           </div>
         </div>
       </section>

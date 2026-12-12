@@ -2,10 +2,7 @@ import { redirect } from "react-router"
 
 import { readProfile } from "../lib/profiles"
 
-import {
-  getSupabaseClient,
-  hasInviteCallbackAtStartup,
-} from "../lib/supabase"
+import { getSupabaseClient, hasInviteCallbackAtStartup } from "../lib/supabase"
 
 export function invitePasswordSetupPath(search: string, hash: string) {
   const searchParams = new URLSearchParams(search)
@@ -79,16 +76,6 @@ export async function requireAdmin() {
 
   if (!(await isAdminAuthenticated())) {
     throw redirect("/admin/login")
-  }
-
-  return null
-}
-
-export async function redirectAuthenticatedAdmin() {
-  redirectInviteToPasswordSetup()
-
-  if (await isAdminAuthenticated()) {
-    throw redirect("/admin")
   }
 
   return null

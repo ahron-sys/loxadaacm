@@ -2,7 +2,6 @@ import { createElement } from "react"
 import { createBrowserRouter } from "react-router"
 import Layout from "./components/Layout"
 import {
-  redirectAuthenticatedAdmin,
   redirectInviteToPasswordSetup,
   requireAdmin,
 } from "./admin/auth"
@@ -34,7 +33,7 @@ export const router = createBrowserRouter([
       Component: (await import("./pages/AdminLogin")).default,
     }),
     ErrorBoundary: RouteError,
-    loader: redirectAuthenticatedAdmin,
+    loader: redirectInviteToPasswordSetup,
   },
   {
     path: "/admin",

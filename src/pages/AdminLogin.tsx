@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate } from "react-router"
+import { isAdminAuthenticated } from "../admin/auth"
 import { getSupabaseClient } from "../lib/supabase"
 import { readProfile } from "../lib/profiles"
 import useDocumentMetadata from "../hooks/useDocumentMetadata"
@@ -14,6 +15,33 @@ export default function AdminLogin() {
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [resettingPassword, setResettingPassword] = useState(false)
+
+  useEffect(() => {
+    let active = true
+
+    const checkExistingSession = async () => {
+      try {
+        if (active && (await isAdminAuthenticated())) {
+          navigate("/admin", { replace: true })
+        }
+      } catch (sessionError) {
+        console.error(
+          "Unable to verify the existing administrator session.",
+          sessionError,
+        )
+        if (active) {
+          setError(
+            "We could not verify the current session. Please sign in again or refresh the page.",
+          )
+        }
+      }
+    }
+
+    void checkExistingSession()
+    return () => {
+      active = false
+    }
+  }, [navigate])
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
