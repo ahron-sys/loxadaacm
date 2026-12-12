@@ -57,6 +57,8 @@ const NAV_ITEMS = [
 
   { label: "Operations", target: "operations" },
 
+  { label: "Activity", target: "activity" },
+
   { label: "Account", target: "account" },
 ]
 
@@ -100,6 +102,68 @@ function formatAddressLabel(key: string) {
         .replace(/\b\w/g, (letter) => letter.toUpperCase()),
     )
     .join(" / ")
+}
+
+function ActivityTable<T extends { id: string }>({
+  title,
+  rows,
+  columns,
+  render,
+}: {
+  title: string
+  rows: T[]
+  columns: string[]
+  render: (row: T) => string[]
+}) {
+  return (
+    <article className="border border-black/10">
+      <div className="border-b border-black/10 px-4 py-3">
+        <h3 className="font-display text-sm font-bold uppercase">
+          {title} ({rows.length})
+        </h3>
+      </div>
+      <div className="max-h-80 overflow-auto">
+        <table className="w-full text-left font-mono text-xs">
+          <thead className="sticky top-0 bg-[#f2f1ed]">
+            <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
+              {columns.map((column) => (
+                <th key={column} className="px-3 py-2 font-normal">
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.id}
+                className="border-b border-black/10 last:border-0"
+              >
+                {render(row).map((value, index) => (
+                  <td
+                    key={`${row.id}-${columns[index]}`}
+                    className="max-w-56 px-3 py-2 break-words"
+                  >
+                    {value}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td
+                  colSpan={columns.length}
+                  className="px-3 py-6 text-center text-black/50"
+                >
+                  No records.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  )
 }
 
 export default function AdminDashboard() {
@@ -184,25 +248,92 @@ export default function AdminDashboard() {
     current_month_paid_revenue: 0,
     current_month_paid_to_fulfill: 0,
   })
-  const [operationalHealthCounts, setOperationalHealthCounts] = useState<
-    Record<string, number>
-  >({})
+  const [operationalHealthCounts, setOperationalHealthCounts] =
+    useState<Record<string, number>>({})
   const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
-  const [operationalSales, setOperationalSales] = useState<
-    { sale_date: string; paid_order_count: number; paid_revenue: number }[]
-  >([])
+  const [operationalSales, setOperationalSales] = useState<{
+    sale_date: string
+    paid_order_count: number
+    paid_revenue: number
+  }[]>([])
+  const [activityRows, setActivityRows] = useState<{
+    payments: {
+      id: string
+      order_id: string
+      provider: string
+      status: string
+      amount: number
+      currency: string
+      created_at: string
+    }[]
+    paymentEvents: {
+      id: string
+      provider_event_id: string
+      event_type: string
+      processed_at: string
+    }[]
+    shipments: {
+      id: string
+      order_id: string
+      carrier: string | null
+      tracking_number: string | null
+      status: string
+      shipped_at: string | null
+    }[]
+    returns: {
+      id: string
+      order_id: string
+      reason: string
+      status: string
+      restock: boolean
+      created_at: string
+    }[]
+    inventoryMovements: {
+      id: string
+      movement_type: string
+      quantity_change: number
+      reference_type: string
+      reference_id: string | null
+      reason: string | null
+      created_at: string
+    }[]
+    statusHistory: {
+      id: string
+      order_id: string
+      from_status: string | null
+      to_status: string
+      from_payment_status: string | null
+      to_payment_status: string | null
+      reason: string | null
+      created_at: string
+    }[]
+    auditLog: {
+      id: string
+      action: string
+      entity_type: string
+      entity_id: string | null
+      details: Record<string, unknown>
+      created_at: string
+    }[]
+  }>({
+    payments: [],
+    paymentEvents: [],
+    shipments: [],
+    returns: [],
+    inventoryMovements: [],
+    statusHistory: [],
+    auditLog: [],
+  })
   const [accountRole, setAccountRole] = useState<"admin" | "manager" | null>(
     null,
   )
-  const [profiles, setProfiles] = useState<
-    {
-      id: string
-      full_name: string
-      role: "customer" | "manager" | "admin"
-      phone: string
-      created_at: string
-    }[]
-  >([])
+  const [profiles, setProfiles] = useState<{
+    id: string
+    full_name: string
+    role: "customer" | "manager" | "admin"
+    phone: string
+    created_at: string
+  }[]>([])
   const [profilesLoading, setProfilesLoading] = useState(true)
 
   const ordersRequestId = useRef(0)
@@ -289,8 +420,20 @@ export default function AdminDashboard() {
     setOperationalError("")
     try {
       const client = getSupabaseClient()
-      const [summaryRes, healthRes, salesRes, profilesRes, userRes] =
-        await Promise.all([
+      const [
+        summaryRes,
+        healthRes,
+        salesRes,
+        profilesRes,
+        userRes,
+        paymentsRes,
+        paymentEventsRes,
+        shipmentsRes,
+        returnsRes,
+        inventoryMovementsRes,
+        statusHistoryRes,
+        auditLogRes,
+      ] = await Promise.all([
         client.from("admin_v_operational_summary").select("*").maybeSingle(),
         client.from("admin_v_inventory_health").select("inventory_health"),
         client
@@ -298,9 +441,7 @@ export default function AdminDashboard() {
           .select("sale_date, paid_order_count, paid_revenue")
           .gte(
             "sale_date",
-            new Date(Date.now() - 13 * 86_400_000)
-              .toISOString()
-              .slice(0, 10),
+            new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10),
           )
           .order("sale_date", { ascending: true }),
         client
@@ -309,6 +450,47 @@ export default function AdminDashboard() {
           .order("created_at", { ascending: false })
           .range(0, 99),
         client.auth.getUser(),
+        client
+          .from("payments")
+          .select(
+            "id, order_id, provider, status, amount, currency, created_at",
+          )
+          .order("created_at", { ascending: false })
+          .limit(100),
+        client
+          .from("payment_events")
+          .select("id, provider_event_id, event_type, processed_at")
+          .order("processed_at", { ascending: false })
+          .limit(100),
+        client
+          .from("shipments")
+          .select("id, order_id, carrier, tracking_number, status, shipped_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        client
+          .from("returns")
+          .select("id, order_id, reason, status, restock, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        client
+          .from("inventory_movements")
+          .select(
+            "id, movement_type, quantity_change, reference_type, reference_id, reason, created_at",
+          )
+          .order("created_at", { ascending: false })
+          .limit(100),
+        client
+          .from("order_status_history")
+          .select(
+            "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at",
+          )
+          .order("created_at", { ascending: false })
+          .limit(100),
+        client
+          .from("admin_audit_log")
+          .select("id, action, entity_type, entity_id, details, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
       ])
 
       if (summaryRes.error) throw summaryRes.error
@@ -316,6 +498,13 @@ export default function AdminDashboard() {
       if (salesRes.error) throw salesRes.error
       if (profilesRes.error) throw profilesRes.error
       if (userRes.error) throw userRes.error
+      if (paymentsRes.error) throw paymentsRes.error
+      if (paymentEventsRes.error) throw paymentEventsRes.error
+      if (shipmentsRes.error) throw shipmentsRes.error
+      if (returnsRes.error) throw returnsRes.error
+      if (inventoryMovementsRes.error) throw inventoryMovementsRes.error
+      if (statusHistoryRes.error) throw statusHistoryRes.error
+      if (auditLogRes.error) throw auditLogRes.error
 
       if (summaryRes.data) setOperationalSummary(summaryRes.data)
 
@@ -328,13 +517,21 @@ export default function AdminDashboard() {
       setOperationalInventoryRows(healthRes.data?.length ?? 0)
       setOperationalSales(salesRes.data ?? [])
       setProfiles(profilesRes.data ?? [])
+      setActivityRows({
+        payments: paymentsRes.data ?? [],
+        paymentEvents: paymentEventsRes.data ?? [],
+        shipments: shipmentsRes.data ?? [],
+        returns: returnsRes.data ?? [],
+        inventoryMovements: inventoryMovementsRes.data ?? [],
+        statusHistory: statusHistoryRes.data ?? [],
+        auditLog: auditLogRes.data ?? [],
+      })
 
       const currentProfile = profilesRes.data?.find(
         (profile) => profile.id === userRes.data.user?.id,
       )
       setAccountRole(
-        currentProfile?.role === "admin" ||
-          currentProfile?.role === "manager"
+        currentProfile?.role === "admin" || currentProfile?.role === "manager"
           ? currentProfile.role
           : null,
       )
@@ -482,8 +679,7 @@ export default function AdminDashboard() {
             ? {
                 ...item,
                 paymentStatus: "paid",
-                status:
-                  item.status === "pending" ? "confirmed" : item.status,
+                status: item.status === "pending" ? "confirmed" : item.status,
               }
             : item,
         ),
@@ -509,9 +705,7 @@ export default function AdminDashboard() {
         { body: { order_id: order.id } },
       )
       if (error) throw error
-      setToast(
-        `${order.orderNumber} refund submitted to the payment provider.`,
-      )
+      setToast(`${order.orderNumber} refund submitted to the payment provider.`)
     } catch (error) {
       setToast(
         error instanceof Error
@@ -579,9 +773,7 @@ export default function AdminDashboard() {
       setToast("Return recorded.")
     } catch (error) {
       setToast(
-        error instanceof Error
-          ? error.message
-          : "Unable to record the return.",
+        error instanceof Error ? error.message : "Unable to record the return.",
       )
     } finally {
       setSavingOrderId(null)
@@ -1722,10 +1914,8 @@ export default function AdminDashboard() {
                                 onChange={(event) =>
                                   void updateProfileRole(
                                     profile.id,
-                                    event.target.value as
-                                      | "customer"
-                                      | "manager"
-                                      | "admin",
+                                    event.target
+                                      .value as "customer" | "manager" | "admin",
                                   )
                                 }
                                 className="border border-black/15 bg-transparent px-2 py-1 font-mono text-xs"
@@ -1890,7 +2080,10 @@ export default function AdminDashboard() {
                   ["Delivered", operationalSummary.delivered_orders],
                   ["Cancelled", operationalSummary.cancelled_orders],
                   ["Paid", operationalSummary.paid_orders],
-                  ["Paid to fulfill", operationalSummary.current_month_paid_to_fulfill],
+                  [
+                    "Paid to fulfill",
+                    operationalSummary.current_month_paid_to_fulfill,
+                  ],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="bg-white/45 p-4">
                     <dt className="font-mono text-[0.65rem] uppercase text-black/50">
@@ -1902,6 +2095,109 @@ export default function AdminDashboard() {
                   </div>
                 ))}
               </dl>
+            </div>
+          </section>
+
+          <section
+            id="activity"
+            className={`${
+              activeNav === "Activity" ? "" : "hidden"
+            } scroll-mt-24 space-y-6 border border-black/15 bg-white/45 p-5 sm:p-6`}
+          >
+            <div>
+              <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
+                Operational records · latest 100 per stream
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-black uppercase">
+                Activity &amp; Audit
+              </h2>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-black/55">
+                Payment, fulfillment, inventory, lifecycle, and administrative
+                records are shown directly from the production database.
+              </p>
+            </div>
+
+            <div className="grid gap-6 xl:grid-cols-2">
+              <ActivityTable
+                title="Payments"
+                rows={activityRows.payments}
+                columns={["Provider", "Status", "Amount", "Created"]}
+                render={(row) => [
+                  row.provider,
+                  row.status,
+                  formatCurrency(Number(row.amount), row.currency),
+                  formatDate(row.created_at),
+                ]}
+              />
+              <ActivityTable
+                title="Payment events"
+                rows={activityRows.paymentEvents}
+                columns={["Event", "Provider event", "Processed"]}
+                render={(row) => [
+                  row.event_type,
+                  row.provider_event_id,
+                  formatDate(row.processed_at),
+                ]}
+              />
+              <ActivityTable
+                title="Shipments"
+                rows={activityRows.shipments}
+                columns={["Carrier", "Tracking", "Status", "Shipped"]}
+                render={(row) => [
+                  row.carrier ?? "—",
+                  row.tracking_number ?? "—",
+                  row.status,
+                  row.shipped_at ? formatDate(row.shipped_at) : "—",
+                ]}
+              />
+              <ActivityTable
+                title="Returns"
+                rows={activityRows.returns}
+                columns={["Reason", "Status", "Restock", "Created"]}
+                render={(row) => [
+                  row.reason,
+                  row.status,
+                  row.restock ? "Yes" : "No",
+                  formatDate(row.created_at),
+                ]}
+              />
+              <ActivityTable
+                title="Inventory movements"
+                rows={activityRows.inventoryMovements}
+                columns={["Movement", "Quantity", "Reference", "Created"]}
+                render={(row) => [
+                  row.movement_type,
+                  row.quantity_change.toLocaleString(),
+                  row.reference_type,
+                  formatDate(row.created_at),
+                ]}
+              />
+              <ActivityTable
+                title="Order lifecycle"
+                rows={activityRows.statusHistory}
+                columns={["From", "To", "Payment", "Created"]}
+                render={(row) => [
+                  row.from_status ?? "—",
+                  row.to_status,
+                  `${row.from_payment_status ?? "—"} → ${
+                    row.to_payment_status ?? "—"
+                  }`,
+                  formatDate(row.created_at),
+                ]}
+              />
+              <ActivityTable
+                title="Administrative audit"
+                rows={activityRows.auditLog}
+                columns={["Action", "Entity", "Details", "Created"]}
+                render={(row) => [
+                  row.action,
+                  `${row.entity_type}${
+                    row.entity_id ? ` #${row.entity_id}` : ""
+                  }`,
+                  JSON.stringify(row.details),
+                  formatDate(row.created_at),
+                ]}
+              />
             </div>
           </section>
 
