@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useState,
   useEffect,
   type ReactNode,
@@ -17,20 +18,32 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
+function applyThemeClass(theme: Theme) {
+  if (typeof document !== "undefined") {
+    document.documentElement.classList.toggle("dark", theme === "dark")
+  }
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
+  const [theme, setThemeState] = useState<Theme>(() => {
     const storedTheme = readStorage("kw_theme")
-    return storedTheme === "dark" ? "dark" : "light"
+    const initialTheme = storedTheme === "dark" ? "dark" : "light"
+    applyThemeClass(initialTheme)
+    return initialTheme
   })
 
+  const setTheme = useCallback((nextTheme: Theme) => {
+    applyThemeClass(nextTheme)
+    setThemeState(nextTheme)
+  }, [])
+
   useEffect(() => {
-    const root = document.documentElement
-    if (theme === "dark") root.classList.add("dark")
-    else root.classList.remove("dark")
     writeStorage("kw_theme", theme)
   }, [theme])
 
-  const toggle = () => setTheme((t) => (t === "light" ? "dark" : "light"))
+  const toggle = useCallback(() => {
+    setTheme(theme === "light" ? "dark" : "light")
+  }, [setTheme, theme])
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme, toggle }}>

@@ -8,7 +8,6 @@ import { getSupabaseClient } from "../lib/supabase"
 
 import { readProfile, type Profile } from "../lib/profiles"
 import PasswordInput from "./PasswordInput"
-import { useCurrency, type Currency } from "../store/currency"
 import { useTheme, type Theme } from "../store/theme"
 
 export default function AccountSettings({
@@ -16,7 +15,6 @@ export default function AccountSettings({
 }: {
   onNameChange?: (name: string) => void
 }) {
-  const { currency, setCurrency } = useCurrency()
   const { theme, setTheme } = useTheme()
   const [user, setUser] = useState<User | null>(null)
 
@@ -27,8 +25,6 @@ export default function AccountSettings({
   const [phone, setPhone] = useState("")
 
   const [preferredTheme, setPreferredTheme] = useState<Theme>(theme)
-
-  const [preferredCurrency, setPreferredCurrency] = useState<Currency>(currency)
 
   const [loading, setLoading] = useState(true)
 
@@ -77,7 +73,7 @@ export default function AccountSettings({
 
           .from("profiles")
 
-          .select("full_name, role, phone, preferred_theme, preferred_currency")
+          .select("full_name, role, phone, preferred_theme")
 
           .eq("id", signedInUser.id)
 
@@ -98,11 +94,6 @@ export default function AccountSettings({
             setPreferredTheme(nextProfile.preferred_theme)
             setTheme(nextProfile.preferred_theme)
           }
-
-          if (nextProfile?.preferred_currency) {
-            setPreferredCurrency(nextProfile.preferred_currency)
-            setCurrency(nextProfile.preferred_currency)
-          }
         }
       } catch (error) {
         if (active) {
@@ -122,7 +113,7 @@ export default function AccountSettings({
     return () => {
       active = false
     }
-  }, [setCurrency, setTheme])
+  }, [setTheme])
 
   const saveCustomization = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -158,7 +149,7 @@ export default function AccountSettings({
           full_name: trimmedName,
           phone: phone.trim(),
           preferred_theme: preferredTheme,
-          preferred_currency: preferredCurrency,
+          preferred_currency: "PHP",
         })
         .eq("id", user.id)
         .select("full_name, role, phone, preferred_theme, preferred_currency")
@@ -175,7 +166,6 @@ export default function AccountSettings({
       setFullName(nextProfile.full_name)
       setPhone(nextProfile.phone ?? "")
       setTheme(preferredTheme)
-      setCurrency(preferredCurrency)
       onNameChange?.(nextProfile.full_name)
       setProfileNotice("Your profile and preferences have been saved.")
     } catch (error) {
@@ -360,53 +350,24 @@ export default function AccountSettings({
                   className="w-full border border-black/20 bg-transparent px-4 py-3 font-mono text-sm outline-none focus:border-black"
                 />
               </label>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
-                    Store theme
-                  </span>
-                  <select
-                    value={preferredTheme}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      if (value === "light" || value === "dark") {
-                        setPreferredTheme(value)
-                      }
-                    }}
-                    className="w-full border border-black/20 bg-transparent px-4 py-3 font-mono text-sm outline-none focus:border-black"
-                  >
-                    <option value="light">Light</option>
-                    <option value="dark">Dark</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
-                    Currency
-                  </span>
-                  <select
-                    value={preferredCurrency}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      if (
-                        value === "PHP" ||
-                        value === "USD" ||
-                        value === "JPY" ||
-                        value === "EUR" ||
-                        value === "GBP"
-                      ) {
-                        setPreferredCurrency(value)
-                      }
-                    }}
-                    className="w-full border border-black/20 bg-transparent px-4 py-3 font-mono text-sm outline-none focus:border-black"
-                  >
-                    <option value="PHP">PHP · Philippine peso</option>
-                    <option value="USD">USD · US dollar</option>
-                    <option value="JPY">JPY · Japanese yen</option>
-                    <option value="EUR">EUR · Euro</option>
-                    <option value="GBP">GBP · British pound</option>
-                  </select>
-                </label>
-              </div>
+              <label className="block max-w-sm">
+                <span className="mb-2 block font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
+                  Store theme
+                </span>
+                <select
+                  value={preferredTheme}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value === "light" || value === "dark") {
+                      setPreferredTheme(value)
+                    }
+                  }}
+                  className="w-full border border-black/20 bg-transparent px-4 py-3 font-mono text-sm outline-none focus:border-black"
+                >
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
 
               {profileError && (
                 <p

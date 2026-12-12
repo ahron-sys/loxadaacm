@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useLocation, useNavigation } from "react-router"
 import { useCart } from "../store/cart"
 import { useWishlist } from "../store/wishlist"
 import { useTheme } from "../store/theme"
-import { useCurrency, type Currency } from "../store/currency"
 import CartDrawer from "./CartDrawer"
 import SearchOverlay from "./SearchOverlay"
 import MegaMenu from "./MegaMenu"
@@ -11,19 +10,24 @@ import { CustomerAuthProvider, useCustomerAuth } from "../store/customerAuth"
 import useDocumentMetadata from "../hooks/useDocumentMetadata"
 import { useToast } from "../store/toast"
 
-const CURRENCIES: Currency[] = ["PHP", "USD", "JPY", "EUR", "GBP"]
-
 const MARQUEE =
   "10 ANIME WORLDS · 50 ORIGINAL PIECES · FIND YOUR NEXT ARC · COLLECT YOUR FAVORITES · "
 
 function MoonIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      className="block h-5 w-5"
+      viewBox="0 0 24 24"
+      fill="none"
+    >
       <path
-        d="M13.5 9.5A6 6 0 016.5 2.5a6 6 0 100 11 6 6 0 007-4z"
+        d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.6 8.6 0 1011 11Z"
         stroke="currentColor"
-        strokeWidth="1.3"
+        strokeWidth="1.7"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   )
@@ -31,12 +35,18 @@ function MoonIcon() {
 
 function SunIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-      <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.3" />
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      className="block h-5 w-5"
+      viewBox="0 0 24 24"
+      fill="none"
+    >
+      <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.7" />
       <path
-        d="M8 1v2M8 13v2M1 8h2M13 8h2M3.22 3.22l1.41 1.41M11.37 11.37l1.41 1.41M3.22 12.78l1.41-1.41M11.37 4.63l1.41-1.41"
+        d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"
         stroke="currentColor"
-        strokeWidth="1.3"
+        strokeWidth="1.7"
         strokeLinecap="round"
       />
     </svg>
@@ -46,15 +56,26 @@ function SunIcon() {
 function HeartIcon({ count }: { count: number }) {
   return (
     <div className="relative">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        className="block h-5 w-5"
+        viewBox="0 0 24 24"
+        fill="none"
+      >
         <path
-          d="M10 17C10 17 2.5 12.5 2.5 7.5C2.5 5.3 4.3 3.5 6.5 3.5C7.9 3.5 9.1 4.2 10 5.2C10.9 4.2 12.1 3.5 13.5 3.5C15.7 3.5 17.5 5.3 17.5 7.5C17.5 12.5 10 17 10 17Z"
+          d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"
           stroke="currentColor"
-          strokeWidth="1.3"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
       </svg>
       {count > 0 && (
-        <span className="absolute -top-0.5 -right-0.5 bg-black dark:bg-white text-white dark:text-black font-mono text-xs w-4 h-4 flex items-center justify-center rounded-full leading-none text-[10px]">
+        <span
+          aria-hidden="true"
+          className="absolute -top-0.5 -right-0.5 bg-black dark:bg-white text-white dark:text-black font-mono text-xs w-4 h-4 flex items-center justify-center rounded-full leading-none text-[10px]"
+        >
           {count > 9 ? "9+" : count}
         </span>
       )}
@@ -67,10 +88,8 @@ function StorefrontLayout() {
   const { count: cartCount, open: openCart } = useCart()
   const { count: wishlistCount } = useWishlist()
   const { theme, toggle: toggleTheme } = useTheme()
-  const { currency, setCurrency } = useCurrency()
   const { customer, isAuthenticated, openAuth, signOut } = useCustomerAuth()
   const { add: addToast } = useToast()
-  const [currencyOpen, setCurrencyOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
@@ -205,6 +224,8 @@ function StorefrontLayout() {
                   >
                     {label}
                     <svg
+                      aria-hidden="true"
+                      focusable="false"
                       width="10"
                       height="10"
                       viewBox="0 0 10 10"
@@ -254,25 +275,39 @@ function StorefrontLayout() {
                 onClick={() => setAccountOpen((open) => !open)}
                 className="flex items-center gap-2 border-r border-site-border px-3 py-2 font-display text-xs font-bold uppercase tracking-wider text-site-fg transition-colors hover:bg-site-overlay"
                 aria-expanded={accountOpen}
+                aria-label={
+                  isAuthenticated
+                    ? `Account menu for ${customer?.name ?? "customer"}`
+                    : "Sign in or open account menu"
+                }
               >
-                <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+                <svg
+                  aria-hidden="true"
+                  focusable="false"
+                  className="block h-[18px] w-[18px]"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                >
                   <circle
-                    cx="7.5"
-                    cy="4.5"
-                    r="2.75"
+                    cx="10"
+                    cy="6"
+                    r="3.25"
                     stroke="currentColor"
-                    strokeWidth="1.2"
+                    strokeWidth="1.7"
                   />
                   <path
-                    d="M2.5 14c.3-3.2 2-5 5-5s4.7 1.8 5 5"
+                    d="M3 18c.4-3.7 2.8-5.8 7-5.8s6.6 2.1 7 5.8"
                     stroke="currentColor"
-                    strokeWidth="1.2"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
                   />
                 </svg>
                 <span className="hidden xl:inline">
                   {isAuthenticated ? customer?.name.split(" ")[0] : "Sign in"}
                 </span>
                 <svg
+                  aria-hidden="true"
+                  focusable="false"
                   width="8"
                   height="8"
                   viewBox="0 0 8 8"
@@ -354,59 +389,14 @@ function StorefrontLayout() {
               )}
             </div>
 
-            {/* Currency switcher */}
-            <div className="relative hidden sm:block">
-              <button
-                onClick={() => setCurrencyOpen((o) => !o)}
-                className="flex items-center gap-1 px-2 py-1.5 hover:bg-site-overlay transition-colors text-site-muted hover:text-site-fg font-mono text-xs"
-              >
-                {currency}
-                <svg
-                  width="8"
-                  height="8"
-                  viewBox="0 0 8 8"
-                  fill="none"
-                  className={`transition-transform ${
-                    currencyOpen ? "rotate-180" : ""
-                  }`}
-                >
-                  <path
-                    d="M1.5 3L4 5.5L6.5 3"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-              {currencyOpen && (
-                <div className="absolute right-0 top-full mt-1 min-w-32 bg-site-bg border border-site-border shadow-xl z-50 py-1">
-                  {CURRENCIES.map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => {
-                        setCurrency(c)
-                        setCurrencyOpen(false)
-                      }}
-                      className={`interactive-highlight flex w-full items-center justify-between px-3 py-1.5 text-left font-mono text-xs transition-colors hover:bg-site-overlay ${
-                        c === currency
-                          ? "bg-site-accent-soft text-site-fg"
-                          : "text-site-muted"
-                      }`}
-                    >
-                      <span>{c}</span>
-                      {c === currency && (
-                        <span aria-hidden="true" className="text-site-accent">
-                          ✓
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                  <p className="border-t border-site-border px-3 py-2 font-mono text-[0.55rem] leading-4 text-site-muted">
-                    Approx. display rate: PHP 1 = USD 0.0172
-                  </p>
-                </div>
-              )}
-            </div>
+            <span
+              className="hidden items-center gap-1 border-r border-site-border px-3 py-1.5 font-mono text-xs text-site-muted sm:inline-flex"
+              aria-label="Currency: Philippine peso"
+              title="Prices are shown in Philippine pesos"
+            >
+              <span aria-hidden="true">₱</span>
+              PHP
+            </span>
 
             {/* Search */}
             <button
@@ -414,18 +404,24 @@ function StorefrontLayout() {
               className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 hover:bg-site-overlay transition-colors text-site-fg"
               aria-label="Search"
             >
-              <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                className="block h-[18px] w-[18px]"
+                viewBox="0 0 20 20"
+                fill="none"
+              >
                 <circle
-                  cx="6.5"
-                  cy="6.5"
-                  r="4.5"
+                  cx="8.5"
+                  cy="8.5"
+                  r="5.8"
                   stroke="currentColor"
-                  strokeWidth="1.2"
+                  strokeWidth="1.7"
                 />
                 <path
-                  d="M10.5 10.5L13.5 13.5"
+                  d="m13 13 4.5 4.5"
                   stroke="currentColor"
-                  strokeWidth="1.2"
+                  strokeWidth="1.7"
                   strokeLinecap="round"
                 />
               </svg>
@@ -441,7 +437,12 @@ function StorefrontLayout() {
             <button
               onClick={toggleTheme}
               className="p-2 hover:bg-site-overlay transition-colors text-site-fg"
-              aria-label="Toggle dark mode"
+              aria-label={
+                theme === "dark"
+                  ? "Switch to light mode"
+                  : "Switch to dark mode"
+              }
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
             >
               {theme === "dark" ? <SunIcon /> : <MoonIcon />}
             </button>
@@ -461,16 +462,22 @@ function StorefrontLayout() {
               onClick={openCart}
               aria-label="Open cart"
             >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                className="block h-5 w-5"
+                viewBox="0 0 20 20"
+                fill="none"
+              >
                 <path
                   d="M3 3H4.5L6.5 13H15L17 7H5.5"
                   stroke="currentColor"
-                  strokeWidth="1.3"
+                  strokeWidth="1.7"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                <circle cx="8" cy="16" r="1.2" fill="currentColor" />
-                <circle cx="14" cy="16" r="1.2" fill="currentColor" />
+                <circle cx="8" cy="16" r="1.3" fill="currentColor" />
+                <circle cx="14" cy="16" r="1.3" fill="currentColor" />
               </svg>
               {cartCount > 0 && (
                 <span className="absolute -top-0.5 -right-0.5 bg-black dark:bg-white text-white dark:text-black font-mono text-xs w-4 h-4 flex items-center justify-center rounded-full leading-none">
@@ -538,18 +545,24 @@ function StorefrontLayout() {
               }}
               className="flex items-center gap-2 font-display font-bold uppercase text-sm tracking-widest py-3 text-site-muted"
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                className="block h-[18px] w-[18px]"
+                viewBox="0 0 20 20"
+                fill="none"
+              >
                 <circle
-                  cx="6"
-                  cy="6"
-                  r="4.5"
+                  cx="8.5"
+                  cy="8.5"
+                  r="5.8"
                   stroke="currentColor"
-                  strokeWidth="1.2"
+                  strokeWidth="1.7"
                 />
                 <path
-                  d="M10 10L13 13"
+                  d="m13 13 4.5 4.5"
                   stroke="currentColor"
-                  strokeWidth="1.2"
+                  strokeWidth="1.7"
                   strokeLinecap="round"
                 />
               </svg>

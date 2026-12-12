@@ -12,6 +12,18 @@
   --font-mono: 'Space Mono', monospace;
 }
 
+@theme inline {
+  --color-site-bg: var(--site-bg);
+  --color-site-fg: var(--site-fg);
+  --color-site-border: var(--site-border);
+  --color-site-card: var(--site-card);
+  --color-site-muted: var(--site-muted);
+  --color-site-nav: var(--site-nav);
+  --color-site-overlay: var(--site-overlay);
+  --color-site-accent: var(--site-accent);
+  --color-site-accent-soft: var(--site-accent-soft);
+}
+
 /* ── Site-wide CSS variables ──────────────────────────── */
 :root {
   color-scheme: light;
@@ -229,16 +241,7 @@ body {
 .font-display { font-family: var(--font-display); }
 .font-mono    { font-family: var(--font-mono); }
 
-.bg-site-bg     { background-color: var(--site-bg); }
-.bg-site-card   { background-color: var(--site-card); }
-.bg-site-overlay{ background-color: var(--site-overlay); }
-.text-site-fg   { color: var(--site-fg); }
-.text-site-muted{ color: var(--site-muted); }
-.border-site-border { border-color: var(--site-border); }
-.border-site-accent { border-color: var(--site-accent); }
 .nav-bg         { background-color: var(--site-nav); }
-.bg-site-accent-soft { background-color: var(--site-accent-soft); }
-.text-site-accent { color: var(--site-accent); }
 
 /* ── Animations ───────────────────────────────────────── */
 @keyframes float-slow   { 0%,100%{transform:translateY(0)rotateY(0deg)}50%{transform:translateY(-20px)rotateY(8deg)} }

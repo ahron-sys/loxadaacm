@@ -12,15 +12,10 @@ import type { User } from "@supabase/supabase-js"
 
 import CustomerAuthModal from "../components/CustomerAuthModal"
 
-import {
-  readProfile,
-  type ProfileCurrency,
-  type ProfileTheme,
-} from "../lib/profiles"
+import { readProfile, type ProfileTheme } from "../lib/profiles"
 
 import { getSupabaseClient, supabase } from "../lib/supabase"
 import { removeStorage } from "../utils/storage"
-import { useCurrency } from "./currency"
 import { useTheme } from "./theme"
 
 export interface Customer {
@@ -60,7 +55,6 @@ const CustomerAuthContext = createContext<CustomerAuthContextValue | null>(null)
 interface CustomerSession {
   customer: Customer
   preferredTheme: ProfileTheme | null
-  preferredCurrency: ProfileCurrency | null
 }
 
 function messageFromError(error: unknown): string {
@@ -76,7 +70,7 @@ async function customerFromUser(user: User): Promise<CustomerSession> {
 
     .from("profiles")
 
-    .select("full_name, role, preferred_theme, preferred_currency")
+    .select("full_name, role, preferred_theme")
 
     .eq("id", user.id)
 
@@ -105,12 +99,10 @@ async function customerFromUser(user: User): Promise<CustomerSession> {
       email,
     },
     preferredTheme: profile?.preferred_theme ?? null,
-    preferredCurrency: profile?.preferred_currency ?? null,
   }
 }
 
 export function CustomerAuthProvider({ children }: { children: ReactNode }) {
-  const { setCurrency } = useCurrency()
   const { setTheme } = useTheme()
   const [customer, setCustomer] = useState<Customer | null>(null)
 
@@ -127,9 +119,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
   const applyPreferences = useCallback(
     (session: CustomerSession) => {
       if (session.preferredTheme) setTheme(session.preferredTheme)
-      if (session.preferredCurrency) setCurrency(session.preferredCurrency)
     },
-    [setCurrency, setTheme],
+    [setTheme],
   )
 
   const completeAuthentication = useCallback(
@@ -336,12 +327,11 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     setIsOpen(false)
     continuationRef.current = null
     setTheme("light")
-    setCurrency("PHP")
     removeStorage("kw_cart")
     removeStorage("kw_wishlist")
     removeStorage("loxada_checkout_draft")
     window.dispatchEvent(new Event("loxada:customer-session-reset"))
-  }, [setCurrency, setTheme])
+  }, [setTheme])
 
   const updateCustomerName = useCallback((name: string) => {
     setCustomer((current) => (current ? { ...current, name } : current))

@@ -1,65 +1,22 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useState,
-  type ReactNode,
-} from "react"
-import { readStorage, writeStorage } from "../utils/storage"
+import { createContext, useContext, type ReactNode } from "react"
 
-export type Currency = "PHP" | "USD" | "JPY" | "EUR" | "GBP"
-
-const RATES: Record<Currency, number> = {
-  PHP: 1,
-  USD: 1 / 58,
-  JPY: 148 / 58,
-  EUR: 0.92 / 58,
-  GBP: 0.79 / 58,
-}
-const SYMBOLS: Record<Currency, string> = {
-  PHP: "₱",
-  USD: "$",
-  JPY: "¥",
-  EUR: "€",
-  GBP: "£",
-}
-
-export function formatCurrencyAmount(php: number, currency: Currency): string {
-  const value = php * RATES[currency]
-  if (currency === "JPY" || currency === "PHP") {
-    return `${SYMBOLS[currency]}${Math.round(value).toLocaleString("en-PH")}`
-  }
-  return `${SYMBOLS[currency]}${value.toFixed(2)}`
+export function formatCurrencyAmount(amountInPhp: number): string {
+  return `₱${Math.round(amountInPhp).toLocaleString("en-PH")}`
 }
 
 interface CurrencyContextValue {
-  currency: Currency
-  setCurrency: (c: Currency) => void
-  format: (usd: number) => string
-  symbol: string
+  format: (amountInPhp: number) => string
 }
 
 const CurrencyContext = createContext<CurrencyContextValue | null>(null)
 
+const CURRENCY_CONTEXT_VALUE: CurrencyContextValue = {
+  format: formatCurrencyAmount,
+}
+
 export function CurrencyProvider({ children }: { children: ReactNode }) {
-  const [currency, setCurrencyState] = useState<Currency>(() => {
-    const savedCurrency = readStorage("kw_currency")
-    return savedCurrency && savedCurrency in RATES
-      ? savedCurrency as Currency
-      : "PHP"
-  })
-
-  const setCurrency = useCallback((c: Currency) => {
-    setCurrencyState(c)
-    writeStorage("kw_currency", c)
-  }, [])
-
-  const format = (php: number) => formatCurrencyAmount(php, currency)
-
   return (
-    <CurrencyContext.Provider
-      value={{ currency, setCurrency, format, symbol: SYMBOLS[currency] }}
-    >
+    <CurrencyContext.Provider value={CURRENCY_CONTEXT_VALUE}>
       {children}
     </CurrencyContext.Provider>
   )
