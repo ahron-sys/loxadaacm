@@ -207,7 +207,7 @@ export default function CartDrawer() {
                   onClick={() =>
                     removeItem(item.id, item.selectedSize, item.selectedColor)
                   }
-                  className="self-start mt-1 text-gray-300 hover:text-black transition-colors font-mono text-sm leading-none"
+                  className="self-start mt-1 text-gray-300 hover:text-site-fg transition-colors font-mono text-sm leading-none"
                 >
                   ×
                 </button>
@@ -252,7 +252,7 @@ export default function CartDrawer() {
             </Link>
             <button
               onClick={close}
-              className="w-full mt-2 text-center font-mono text-xs text-gray-500 hover:text-black transition-colors py-2"
+              className="w-full mt-2 text-center font-mono text-xs text-gray-500 hover:text-site-fg transition-colors py-2"
             >
               Continue Shopping
             </button>

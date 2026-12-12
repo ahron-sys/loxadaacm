@@ -14,11 +14,12 @@
 
 /* ── Site-wide CSS variables ──────────────────────────── */
 :root {
+  color-scheme: light;
   --site-bg: #f5f4f0;
   --site-fg: #0a0a0a;
   --site-border: #d0cfc8;
   --site-card: #eceae4;
-  --site-muted: #888880;
+  --site-muted: #625f58;
   --site-nav: rgba(245,244,240,0.97);
   --site-overlay: rgba(0,0,0,0.05);
   --site-accent: #0a0a0a;
@@ -26,15 +27,94 @@
 }
 
 .dark {
+  color-scheme: dark;
   --site-bg: #0e0e0e;
   --site-fg: #f0f0ec;
   --site-border: #2a2928;
   --site-card: #1a1918;
-  --site-muted: #666660;
+  --site-muted: #aaa89f;
   --site-nav: rgba(14,14,14,0.97);
   --site-overlay: rgba(255,255,255,0.04);
   --site-accent: #f0f0ec;
   --site-accent-soft: #292928;
+}
+
+.dark [class~="text-black"],
+.dark [class*="text-[#111]"] {
+  color: var(--site-fg);
+}
+
+.dark [class*="text-black/"],
+.dark [class*="text-[#666660]"] {
+  color: var(--site-muted);
+}
+
+.dark [class~="bg-white"]:not([class*="dark:bg-"]) {
+  background-color: var(--site-card);
+}
+
+.dark [class~="bg-white/45"]:not([class*="dark:bg-"]) {
+  background-color: color-mix(in srgb, var(--site-card) 45%, transparent);
+}
+
+.dark [class~="bg-white/70"]:not([class*="dark:bg-"]) {
+  background-color: color-mix(in srgb, var(--site-card) 70%, transparent);
+}
+
+.dark [class~="bg-white/85"]:not([class*="dark:bg-"]) {
+  background-color: color-mix(in srgb, var(--site-card) 85%, transparent);
+}
+
+.dark [class~="bg-white/95"]:not([class*="dark:bg-"]) {
+  background-color: color-mix(in srgb, var(--site-card) 95%, transparent);
+}
+
+.dark [class~="bg-gray-100"]:not([class*="dark:bg-"]) {
+  background-color: var(--site-card);
+}
+
+.dark [class~="bg-gray-200"]:not([class*="dark:bg-"]) {
+  background-color: var(--site-border);
+}
+
+.dark [class*="bg-[#f2f1ed]"],
+.dark [class*="bg-[#f5f4f0]"] {
+  background-color: var(--site-bg);
+}
+
+.dark [class*="bg-[#e8e7e1]"] {
+  background-color: var(--site-accent-soft);
+}
+
+.dark [class~="text-gray-300"],
+.text-gray-300,
+.text-gray-400 {
+  color: var(--site-muted);
+}
+
+.dark [class~="text-gray-500"],
+.dark [class~="text-gray-600"],
+.dark [class~="text-gray-700"] {
+  color: var(--site-muted);
+}
+
+.dark [class~="border-black"] {
+  border-color: var(--site-border);
+}
+
+.dark [class*="border-black/"],
+.dark [class*="border-[#d0cfc8]"] {
+  border-color: color-mix(in srgb, var(--site-fg) 20%, transparent);
+}
+
+.dark [class*="placeholder:text-black"]::placeholder {
+  color: var(--site-muted);
+  opacity: 1;
+}
+
+.dark select option {
+  background-color: var(--site-card);
+  color: var(--site-fg);
 }
 
 html, body, #root {

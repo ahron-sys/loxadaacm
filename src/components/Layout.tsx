@@ -611,9 +611,9 @@ function StorefrontLayout() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-10">
             <div className="col-span-2 md:col-span-1">
               <span className="font-display font-black text-3xl uppercase tracking-widest">
-                LOXADA <span className="text-gray-600">A.C.M.</span>
+                LOXADA <span className="text-white/65">A.C.M.</span>
               </span>
-              <p className="text-gray-500 text-sm mt-3 leading-relaxed">
+              <p className="text-white/70 text-sm mt-3 leading-relaxed">
                 Anime-inspired apparel and collectibles for the next generation
                 of fans.
               </p>
@@ -658,7 +658,7 @@ function StorefrontLayout() {
                     <li key={link.label}>
                       <Link
                         to={link.to}
-                        className="font-mono text-xs text-gray-500 hover:text-white transition-colors"
+                        className="font-mono text-xs text-white/70 hover:text-white transition-colors"
                       >
                         {link.label}
                       </Link>
@@ -668,11 +668,11 @@ function StorefrontLayout() {
               </div>
             ))}
           </div>
-          <div className="pt-6 border-t border-gray-900 flex flex-col sm:flex-row justify-between items-center gap-3">
-            <p className="font-mono text-xs text-gray-600">
+          <div className="pt-6 border-t border-white/20 flex flex-col sm:flex-row justify-between items-center gap-3">
+            <p className="font-mono text-xs text-white/65">
               © 2026 LOXADA A.C.M. · Fan-inspired merchandise
             </p>
-            <p className="font-mono text-xs text-gray-600">
+            <p className="font-mono text-xs text-white/65">
               Online archive · Product and licensing details pending
             </p>
           </div>

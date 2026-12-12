@@ -469,7 +469,7 @@ export default function Checkout() {
                     onClick={() =>
                       removeItem(item.id, item.selectedSize, item.selectedColor)
                     }
-                    className="self-start font-mono text-sm text-gray-300 hover:text-black transition-colors mt-1"
+                    className="self-start font-mono text-sm text-gray-300 hover:text-site-fg transition-colors mt-1"
                   >
                     ×
                   </button>
@@ -478,7 +478,7 @@ export default function Checkout() {
             </div>
             <Link
               to="/shop"
-              className="inline-flex items-center gap-1.5 font-mono text-xs text-gray-500 hover:text-black transition-colors mt-4 underline underline-offset-4"
+              className="inline-flex items-center gap-1.5 font-mono text-xs text-gray-500 hover:text-site-fg transition-colors mt-4 underline underline-offset-4"
             >
               ← Continue Shopping
             </Link>
@@ -821,7 +821,7 @@ export default function Checkout() {
             <button
               type="button"
               onClick={() => setStep("cart")}
-              className="font-mono text-xs text-gray-500 hover:text-black underline"
+              className="font-mono text-xs text-gray-500 hover:text-site-fg underline"
             >
               ← Back to Bag
             </button>
@@ -955,7 +955,7 @@ export default function Checkout() {
               <button
                 type="button"
                 onClick={() => setStep("shipping")}
-                className="font-mono text-xs text-gray-500 hover:text-black underline"
+                className="font-mono text-xs text-gray-500 hover:text-site-fg underline"
               >
                 ← Back to Shipping
               </button>

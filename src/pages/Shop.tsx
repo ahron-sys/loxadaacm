@@ -505,7 +505,7 @@ export default function Shop() {
                 : option === "Apparel"
                   ? "Clothing"
                   : "Merchandise"}
-              <span className="ml-2 font-mono text-[0.6rem] font-normal opacity-50">
+              <span className="ml-2 font-mono text-[0.6rem] font-normal">
                 {option === "All"
                   ? PRODUCTS.length
                   : PRODUCTS.filter(
@@ -534,7 +534,7 @@ export default function Shop() {
               }`}
             >
               {option === "All" ? "All fits" : option}
-              <span className="ml-2 font-mono text-[0.6rem] font-normal opacity-50">
+              <span className="ml-2 font-mono text-[0.6rem] font-normal">
                 {option === "All"
                   ? PRODUCTS.length
                   : PRODUCTS.filter((product) =>
@@ -610,7 +610,7 @@ export default function Shop() {
                 }`}
               >
                 {category}
-                <span className="font-mono font-normal ml-1 opacity-40 text-xs">
+                <span className="font-mono font-normal ml-1 text-xs">
                   ({count})
                 </span>
               </button>
@@ -841,7 +841,7 @@ export default function Shop() {
                         key={s}
                         className={`font-mono text-xs border px-2 py-0.5 border-site-border ${
                           qty === 0
-                            ? "text-site-muted line-through opacity-40"
+                            ? "text-site-muted line-through"
                             : "text-site-fg"
                         }`}
                       >
