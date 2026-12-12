@@ -251,6 +251,7 @@ export default function AdminDashboard() {
   const [operationalHealthCounts, setOperationalHealthCounts] =
     useState<Record<string, number>>({})
   const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
+  const [availableInventoryUnits, setAvailableInventoryUnits] = useState(0)
   const [operationalSales, setOperationalSales] = useState<{
     sale_date: string
     paid_order_count: number
@@ -327,6 +328,7 @@ export default function AdminDashboard() {
   const [accountRole, setAccountRole] = useState<"admin" | "manager" | null>(
     null,
   )
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [profiles, setProfiles] = useState<{
     id: string
     full_name: string
@@ -435,7 +437,9 @@ export default function AdminDashboard() {
         auditLogRes,
       ] = await Promise.all([
         client.from("admin_v_operational_summary").select("*").maybeSingle(),
-        client.from("admin_v_inventory_health").select("inventory_health"),
+        client
+          .from("admin_v_inventory_health")
+          .select("inventory_health, quantity_on_hand"),
         client
           .from("admin_v_sales_daily")
           .select("sale_date, paid_order_count, paid_revenue")
@@ -506,6 +510,16 @@ export default function AdminDashboard() {
       if (statusHistoryRes.error) throw statusHistoryRes.error
       if (auditLogRes.error) throw auditLogRes.error
 
+      const currentUser = userRes.data.user
+      const currentProfileRes = currentUser
+        ? await client
+            .from("profiles")
+            .select("role")
+            .eq("id", currentUser.id)
+            .maybeSingle()
+        : null
+      if (currentProfileRes?.error) throw currentProfileRes.error
+
       if (summaryRes.data) setOperationalSummary(summaryRes.data)
 
       const counts: Record<string, number> = {}
@@ -515,6 +529,12 @@ export default function AdminDashboard() {
       }
       setOperationalHealthCounts(counts)
       setOperationalInventoryRows(healthRes.data?.length ?? 0)
+      setAvailableInventoryUnits(
+        (healthRes.data ?? []).reduce(
+          (total, row) => total + Number(row.quantity_on_hand ?? 0),
+          0,
+        ),
+      )
       setOperationalSales(salesRes.data ?? [])
       setProfiles(profilesRes.data ?? [])
       setActivityRows({
@@ -527,12 +547,11 @@ export default function AdminDashboard() {
         auditLog: auditLogRes.data ?? [],
       })
 
-      const currentProfile = profilesRes.data?.find(
-        (profile) => profile.id === userRes.data.user?.id,
-      )
+      setCurrentUserId(currentUser?.id ?? null)
+      const currentRole = currentProfileRes?.data?.role
       setAccountRole(
-        currentProfile?.role === "admin" || currentProfile?.role === "manager"
-          ? currentProfile.role
+        currentRole === "admin" || currentRole === "manager"
+          ? currentRole
           : null,
       )
     } catch (error) {
@@ -584,8 +603,6 @@ export default function AdminDashboard() {
     count: PRODUCTS.filter((product) => product.seriesSlug === series.slug)
       .length,
   }))
-  const totalStock = inventory.reduce((sum, item) => sum + item.count, 0)
-
   const lowStockVariants = PRODUCTS.flatMap((product) =>
     product.sizes.map((size) => ({
       product,
@@ -1001,7 +1018,10 @@ export default function AdminDashboard() {
             <button
               key={item.label}
               onClick={() => navigateToSection(item.label)}
-              className={`mb-1 w-full px-3 py-3 text-left font-display text-sm font-bold uppercase tracking-wider transition-colors ${
+              aria-current={activeNav === item.label ? "page" : undefined}
+              className={`w-full px-3 py-3 text-left font-display text-sm font-bold uppercase tracking-wider transition-colors ${
+                item.target === "account" ? "mt-5" : "mb-1"
+              } ${
                 activeNav === item.label
                   ? "bg-white text-black"
                   : "text-white/55 hover:bg-white/5 hover:text-white"
@@ -1131,7 +1151,10 @@ export default function AdminDashboard() {
                     operationalSummary.current_month_paid_to_fulfill.toLocaleString(),
                 },
 
-                { label: "Units in stock", value: totalStock.toLocaleString() },
+                {
+                  label: "Available units",
+                  value: availableInventoryUnits.toLocaleString(),
+                },
                 {
                   label: "Catalog products",
                   value: PRODUCTS.length.toLocaleString(),
@@ -1881,6 +1904,9 @@ export default function AdminDashboard() {
                   Showing the latest 100 profiles
                 </p>
               </div>
+              <p className="mt-3 font-mono text-[0.65rem] leading-5 text-black/50">
+                Role changes are recorded. Your own role cannot be changed here.
+              </p>
               {profilesLoading ? (
                 <p className="mt-5 font-mono text-xs text-black/55">
                   Loading accounts…
@@ -1910,7 +1936,16 @@ export default function AdminDashboard() {
                             {accountRole === "admin" ? (
                               <select
                                 value={profile.role}
-                                disabled={savingOrderId === profile.id}
+                                disabled={
+                                  savingOrderId === profile.id ||
+                                  profile.id === currentUserId
+                                }
+                                aria-label={`Role for ${profile.full_name}`}
+                                title={
+                                  profile.id === currentUserId
+                                    ? "Your own role cannot be changed."
+                                    : undefined
+                                }
                                 onChange={(event) =>
                                   void updateProfileRole(
                                     profile.id,
