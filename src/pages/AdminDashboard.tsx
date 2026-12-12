@@ -3364,9 +3364,13 @@ export default function AdminDashboard() {
                     </p>
                   )}
                   <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/45">
-                    Based on the selected reporting scope and date range. In
-                    Combined scope, this includes real and synthetic records; it
-                    is descriptive, not a forecast.
+                    Based on the selected date range. This uses{" "}
+                    {reportingScope === "combined"
+                      ? "real and synthetic records"
+                      : reportingScope === "synthetic"
+                        ? "synthetic records only"
+                        : "real records only"}
+                    ; it is descriptive, not a forecast.
                   </p>
                 </section>
                 <div className="mt-5 overflow-x-auto border border-black/10 p-3">
