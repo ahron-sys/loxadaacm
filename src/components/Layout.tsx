@@ -53,6 +53,28 @@ function SunIcon() {
   )
 }
 
+function ChevronDownIcon({ open = false }: { open?: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      className={`block h-3.5 w-3.5 transition-transform duration-200 ${
+        open ? "rotate-180" : ""
+      }`}
+      viewBox="0 0 16 16"
+      fill="none"
+    >
+      <path
+        d="m4 6 4 4 4-4"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function HeartIcon({ count }: { count: number }) {
   return (
     <div className="relative">
@@ -150,6 +172,8 @@ function StorefrontLayout() {
     { to: "/shop?tag=NEW", label: "New Arrivals", mega: false },
     { to: "/series", label: "Series", mega: true },
   ]
+  const isSeriesRoute =
+    location.pathname === "/series" || location.pathname.startsWith("/series/")
 
   const isExactNavActive = (to: string, routerActive: boolean) => {
     if (!routerActive) return false
@@ -209,38 +233,23 @@ function StorefrontLayout() {
                 <div key={to} className="relative" onMouseEnter={openMega}>
                   <NavLink
                     to={to}
-                    aria-current={
-                      isExactNavActive(to, location.pathname === to) || megaOpen
-                        ? "page"
-                        : undefined
-                    }
-                    className={({ isActive }) =>
-                      `nav-link font-display font-bold uppercase text-xs tracking-widest transition-colors flex items-center gap-1 ${
-                        isExactNavActive(to, isActive) || megaOpen
+                    onFocus={openMega}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setMegaOpen(false)
+                    }}
+                    aria-haspopup="true"
+                    aria-expanded={megaOpen}
+                    aria-current={location.pathname === to ? "page" : undefined}
+                    className={() =>
+                      `nav-link flex items-center gap-1 font-display font-bold uppercase text-xs tracking-widest transition-colors ${
+                        isSeriesRoute || megaOpen
                           ? "text-site-fg"
                           : "text-site-muted hover:text-site-fg"
                       }`
                     }
                   >
                     {label}
-                    <svg
-                      aria-hidden="true"
-                      focusable="false"
-                      width="10"
-                      height="10"
-                      viewBox="0 0 10 10"
-                      fill="none"
-                      className={`transition-transform ${
-                        megaOpen ? "rotate-180" : ""
-                      }`}
-                    >
-                      <path
-                        d="M2 3.5L5 6.5L8 3.5"
-                        stroke="currentColor"
-                        strokeWidth="1.2"
-                        strokeLinecap="round"
-                      />
-                    </svg>
+                    <ChevronDownIcon open={megaOpen} />
                   </NavLink>
                 </div>
               ) : (
@@ -260,6 +269,7 @@ function StorefrontLayout() {
                         : "text-site-muted hover:text-site-fg"
                     }`
                   }
+                  onFocus={() => setMegaOpen(false)}
                 >
                   {label}
                 </NavLink>
@@ -305,24 +315,7 @@ function StorefrontLayout() {
                 <span className="hidden xl:inline">
                   {isAuthenticated ? customer?.name.split(" ")[0] : "Sign in"}
                 </span>
-                <svg
-                  aria-hidden="true"
-                  focusable="false"
-                  width="8"
-                  height="8"
-                  viewBox="0 0 8 8"
-                  fill="none"
-                  className={`transition-transform ${
-                    accountOpen ? "rotate-180" : ""
-                  }`}
-                >
-                  <path
-                    d="M1.5 3L4 5.5L6.5 3"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
+                <ChevronDownIcon open={accountOpen} />
               </button>
               {accountOpen && (
                 <div className="absolute right-0 top-full mt-2 w-56 border border-site-border bg-site-bg p-2 shadow-xl">
@@ -388,15 +381,6 @@ function StorefrontLayout() {
                 </div>
               )}
             </div>
-
-            <span
-              className="hidden items-center gap-1 border-r border-site-border px-3 py-1.5 font-mono text-xs text-site-muted sm:inline-flex"
-              aria-label="Currency: Philippine peso"
-              title="Prices are shown in Philippine pesos"
-            >
-              <span aria-hidden="true">₱</span>
-              PHP
-            </span>
 
             {/* Search */}
             <button
