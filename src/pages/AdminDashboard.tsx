@@ -56,6 +56,8 @@ const PROFILE_PAGE_SIZE = 25
 const SALES_PAGE_SIZE = 31
 const INVENTORY_HEALTH_PAGE_SIZE = 500
 const OVERVIEW_PAGE_SIZE = 500
+const REPORTING_START = "2024-01-01"
+const REPORTING_END = "2026-12-12"
 
 type ActivityStream = "payments" | "paymentEvents" | "shipments" | "returns" | "inventoryMovements" | "statusHistory" | "auditLog"
 
@@ -75,10 +77,72 @@ function filterReportingRows<T extends { is_synthetic?: boolean }>(
 
 async function loadInventoryHealthSummary(
   client: ReturnType<typeof getSupabaseClient>,
+  scope: ReportingScope = "combined",
 ) {
   const counts: Record<string, number> = {}
   let quantityOnHand = 0
   let totalCount = 0
+
+  if (scope !== "combined") {
+    const variantTotals = new Map<
+      string,
+      { quantity: number }
+    >()
+    for (let offset = 0; ; offset += INVENTORY_HEALTH_PAGE_SIZE) {
+      let query = client
+        .from("inventory_lots")
+        .select("product_variant_id, quantity_remaining, reserved_remaining", {
+          count: "exact",
+        })
+        .eq("is_active", true)
+        .order("product_variant_id")
+        .range(offset, offset + INVENTORY_HEALTH_PAGE_SIZE - 1)
+
+      if (scope === "real") {
+        query = query.like("origin_type", "real_%")
+      } else {
+        query = query.like("origin_type", "synthetic_%")
+      }
+
+      const { data, count, error } = await query
+      if (error) throw error
+      if (count === null) {
+        throw new Error("Unable to count scoped inventory lots.")
+      }
+
+      const rows = data ?? []
+      for (const row of rows) {
+        const id = String(row.product_variant_id)
+        const quantity =
+          Number(row.quantity_remaining ?? 0) -
+          Number(row.reserved_remaining ?? 0)
+        const current = variantTotals.get(id)
+        variantTotals.set(id, {
+          quantity: (current?.quantity ?? 0) + quantity,
+        })
+      }
+
+      if (offset + rows.length >= count) break
+      if (rows.length === 0) {
+        throw new Error("Scoped inventory lot pagination stopped early.")
+      }
+    }
+
+    totalCount = variantTotals.size
+    for (const { quantity } of variantTotals.values()) {
+      quantityOnHand += quantity
+      const key =
+        quantity === 0
+          ? "stockout"
+          : quantity <= 5
+            ? "reorder"
+            : quantity >= 50
+              ? "excess"
+              : "healthy"
+      counts[key] = (counts[key] ?? 0) + 1
+    }
+    return { counts, quantityOnHand, totalCount }
+  }
 
   for (let offset = 0; ; offset += INVENTORY_HEALTH_PAGE_SIZE) {
     const { data, count, error } = await client
@@ -407,12 +471,14 @@ export default function AdminDashboard() {
   const [operationalLoading, setOperationalLoading] = useState(true)
   const [operationalError, setOperationalError] = useState("")
   const [overviewStartInput, setOverviewStartInput] = useState(
-    firstDayOfCurrentMonth,
+    () => REPORTING_START,
   )
-  const [overviewEndInput, setOverviewEndInput] = useState(() => dateOffset(0))
+  const [overviewEndInput, setOverviewEndInput] = useState(
+    () => REPORTING_END,
+  )
   const [overviewRange, setOverviewRange] = useState(() => ({
-    from: firstDayOfCurrentMonth(),
-    to: dateOffset(0),
+    from: REPORTING_START,
+    to: REPORTING_END,
   }))
   const [overviewRangeError, setOverviewRangeError] = useState("")
   const [overviewMetrics, setOverviewMetrics] = useState({
@@ -452,11 +518,15 @@ export default function AdminDashboard() {
   const [salesCount, setSalesCount] = useState(0)
   const [salesLoading, setSalesLoading] = useState(true)
   const [salesError, setSalesError] = useState("")
-  const [salesStartInput, setSalesStartInput] = useState(() => dateOffset(13))
-  const [salesEndInput, setSalesEndInput] = useState(() => dateOffset(0))
+  const [salesStartInput, setSalesStartInput] = useState(
+    () => REPORTING_START,
+  )
+  const [salesEndInput, setSalesEndInput] = useState(
+    () => REPORTING_END,
+  )
   const [salesRange, setSalesRange] = useState(() => ({
-    from: dateOffset(13),
-    to: dateOffset(0),
+    from: REPORTING_START,
+    to: REPORTING_END,
   }))
   const [salesRangeError, setSalesRangeError] = useState("")
   const [activityRows, setActivityRows] = useState<{
@@ -692,7 +762,7 @@ export default function AdminDashboard() {
       const [summaryRes, healthSummary, userRes, productCountRes] =
         await Promise.all([
           client.from(summaryView).select("*").maybeSingle(),
-          loadInventoryHealthSummary(client),
+          loadInventoryHealthSummary(client, reportingScope),
           client.auth.getUser(),
           client
             .from("products")
@@ -886,89 +956,139 @@ export default function AdminDashboard() {
         statusHistoryRes,
         auditLogRes,
       ] = await Promise.all([
-        client
-          .from("payments")
-          .select(
-            "id, order_id, provider, status, amount, currency, created_at, is_synthetic",
-            { count: "exact" },
-          )
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.payments * ACTIVITY_PAGE_SIZE,
-            (activityPages.payments + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
-        client
-          .from("payment_events")
-          .select(
-            "id, payment_id, provider_event_id, event_type, processed_at, is_synthetic",
-            { count: "exact" },
-          )
-          .order("processed_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.paymentEvents * ACTIVITY_PAGE_SIZE,
-            (activityPages.paymentEvents + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
-        client
-          .from("shipments")
-          .select(
-            "id, order_id, carrier, tracking_number, status, shipped_at, is_synthetic",
-            { count: "exact" },
-          )
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.shipments * ACTIVITY_PAGE_SIZE,
-            (activityPages.shipments + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
-        client
-          .from("returns")
-          .select("id, order_id, reason, status, restock, created_at, is_synthetic", {
-            count: "exact",
-          })
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.returns * ACTIVITY_PAGE_SIZE,
-            (activityPages.returns + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
-        client
-          .from("inventory_movements")
-          .select(
-            "id, product_variant_id, movement_type, quantity_change, reference_type, reference_id, reason, created_at, is_synthetic",
-            { count: "exact" },
-          )
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.inventoryMovements * ACTIVITY_PAGE_SIZE,
-            (activityPages.inventoryMovements + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
-        client
-          .from("order_status_history")
-          .select(
-            "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at, is_synthetic",
-            { count: "exact" },
-          )
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.statusHistory * ACTIVITY_PAGE_SIZE,
-            (activityPages.statusHistory + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
-        client
-          .from("admin_audit_log")
-          .select(
-            "id, actor_id, action, entity_type, entity_id, details, created_at, is_synthetic",
-            { count: "exact" },
-          )
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            activityPages.auditLog * ACTIVITY_PAGE_SIZE,
-            (activityPages.auditLog + 1) * ACTIVITY_PAGE_SIZE - 1,
-          ),
+        (() => {
+          let query = client
+            .from("payments")
+            .select(
+              "id, order_id, provider, status, amount, currency, created_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.payments * ACTIVITY_PAGE_SIZE,
+              (activityPages.payments + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
+        (() => {
+          let query = client
+            .from("payment_events")
+            .select(
+              "id, payment_id, provider_event_id, event_type, processed_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("processed_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.paymentEvents * ACTIVITY_PAGE_SIZE,
+              (activityPages.paymentEvents + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
+        (() => {
+          let query = client
+            .from("shipments")
+            .select(
+              "id, order_id, carrier, tracking_number, status, shipped_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.shipments * ACTIVITY_PAGE_SIZE,
+              (activityPages.shipments + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
+        (() => {
+          let query = client
+            .from("returns")
+            .select(
+              "id, order_id, reason, status, restock, created_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.returns * ACTIVITY_PAGE_SIZE,
+              (activityPages.returns + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
+        (() => {
+          let query = client
+            .from("inventory_movements")
+            .select(
+              "id, product_variant_id, movement_type, quantity_change, reference_type, reference_id, reason, created_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.inventoryMovements * ACTIVITY_PAGE_SIZE,
+              (activityPages.inventoryMovements + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
+        (() => {
+          let query = client
+            .from("order_status_history")
+            .select(
+              "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.statusHistory * ACTIVITY_PAGE_SIZE,
+              (activityPages.statusHistory + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
+        (() => {
+          let query = client
+            .from("admin_audit_log")
+            .select(
+              "id, actor_id, action, entity_type, entity_id, details, created_at, is_synthetic",
+              { count: "exact" },
+            )
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(
+              activityPages.auditLog * ACTIVITY_PAGE_SIZE,
+              (activityPages.auditLog + 1) * ACTIVITY_PAGE_SIZE - 1,
+            )
+          if (reportingScope === "real")
+            query = query.eq("is_synthetic", false)
+          if (reportingScope === "synthetic")
+            query = query.eq("is_synthetic", true)
+          return query
+        })(),
       ])
 
       if (requestId !== activityRequestId.current) return
@@ -2038,6 +2158,11 @@ export default function AdminDashboard() {
                 ? `Order dates: ${overviewRange.from || "any time"} through ${overviewRange.to || "today"}`
                 : "Showing all recorded order history."}
             </p>
+            {overviewRange.to === REPORTING_END && (
+              <p className="mt-2 font-mono text-[0.65rem] text-amber-800">
+                December 2026 is partial through December 12.
+              </p>
+            )}
             <div className="mt-7 grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-5">
               {overviewDisplayMetrics.map((metric) => (
                 <article
@@ -3158,6 +3283,11 @@ export default function AdminDashboard() {
               this range; dates without orders are omitted. Paid revenue is
               shown in PHP.
             </p>
+            {salesRange.to === REPORTING_END && (
+              <p className="mt-2 font-mono text-[0.65rem] text-amber-800">
+                December 2026 is partial through December 12.
+              </p>
+            )}
             {salesLoading ? (
               <p className="mt-5 border border-black/10 px-4 py-6 font-mono text-xs text-black/55">
                 Loading sales history…
