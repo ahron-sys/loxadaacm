@@ -2002,6 +2002,21 @@ export default function AdminDashboard() {
             </h1>
           </div>
           <div className="ml-auto flex items-center gap-3">
+            <label className="sr-only" htmlFor="admin-reporting-scope">
+              Reporting scope
+            </label>
+            <select
+              id="admin-reporting-scope"
+              value={reportingScope}
+              onChange={(event) =>
+                setReportingScope(event.target.value as ReportingScope)
+              }
+              className="w-24 border border-black/20 bg-transparent px-2 py-2.5 font-mono text-[0.6rem] uppercase sm:w-36 sm:px-3 sm:text-[0.65rem]"
+            >
+              <option value="combined">Combined</option>
+              <option value="real">Real</option>
+              <option value="synthetic">Synthetic</option>
+            </select>
             <label className="sr-only" htmlFor="admin-section-jump">
               Jump to dashboard section
             </label>
@@ -2076,22 +2091,6 @@ export default function AdminDashboard() {
               Available inventory and active products always show the current
               database state.
             </p>
-            <label className="mt-5 flex max-w-xs items-center justify-between gap-3 border border-black/15 px-3 py-2">
-              <span className="font-mono text-[0.6rem] uppercase text-black/50">
-                Reporting scope
-              </span>
-              <select
-                value={reportingScope}
-                onChange={(event) =>
-                  setReportingScope(event.target.value as ReportingScope)
-                }
-                className="bg-transparent font-mono text-xs uppercase outline-none"
-              >
-                <option value="combined">Combined</option>
-                <option value="real">Real</option>
-                <option value="synthetic">Synthetic</option>
-              </select>
-            </label>
             <form
               className="mt-5 flex flex-wrap items-end gap-3"
               onSubmit={applyOverviewRange}
@@ -3213,7 +3212,11 @@ export default function AdminDashboard() {
             } scroll-mt-24 border border-black/15 bg-white/45 p-5 sm:p-6`}
           >
             <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-              Database-backed historical sales · monthly trend and daily records
+              Database-backed historical sales ·{" "}
+              {reportingScope === "combined"
+                ? "combined real + synthetic"
+                : `${reportingScope} only`}{" "}
+              · monthly trend and daily records
             </p>
             <h2 className="mt-1 font-display text-2xl font-black uppercase">
               Sales analytics
