@@ -116,17 +116,7 @@ function ProductCard({ product }: { product: Product }) {
             </Link>
             {product.tag && (
               <div className="absolute top-3 left-3 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-2 py-0.5">
-                {product.isPlaceholder ? "DETAILS SOON" : product.tag}
-              </div>
-            )}
-            {product.isPlaceholder && (
-              <div className="pointer-events-none absolute inset-x-3 bottom-3 border border-white/40 bg-black/70 p-3 text-white backdrop-blur-sm">
-                <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-white/60">
-                  Catalog slot
-                </p>
-                <p className="mt-1 font-display text-lg font-bold uppercase">
-                  Product details coming soon
-                </p>
+                {product.tag}
               </div>
             )}
           </div>
@@ -184,9 +174,7 @@ function ProductCard({ product }: { product: Product }) {
                   ? "— ADDED —"
                   : canAdd
                     ? `ADD TO BAG · ${format(product.price)}`
-                    : product.isPlaceholder
-                      ? "DETAILS COMING SOON"
-                      : "OUT OF STOCK"}
+                    : "OUT OF STOCK"}
               </button>
             </div>
           </div>
@@ -248,7 +236,7 @@ function ProductCard({ product }: { product: Product }) {
           </div>
         </div>
         <span className="font-mono text-sm font-bold ml-2 flex-shrink-0 text-site-fg">
-          {product.isPlaceholder ? "DETAILS SOON" : format(product.price)}
+          {format(product.price)}
         </span>
       </div>
     </div>
@@ -402,7 +390,7 @@ export default function Shop() {
       if (sortBy === "price-desc") return b.price - a.price
       if (sortBy === "new") {
         const score = (tag: string | undefined) =>
-          tag === "PLACEHOLDER" ? 2 : tag === "NEW" ? 1 : 0
+          tag === "NEW" ? 1 : 0
         return score(b.tag) - score(a.tag)
       }
       return 0
@@ -892,16 +880,14 @@ export default function Shop() {
                   })}
                   {product.tag && (
                     <span className="font-mono text-xs bg-black dark:bg-white text-white dark:text-black px-2 py-0.5">
-                      {product.isPlaceholder ? "DETAILS SOON" : product.tag}
+                      {product.tag}
                     </span>
                   )}
                 </div>
               </div>
               <div className="flex flex-col items-end justify-between flex-shrink-0">
                 <span className="font-mono font-bold text-lg text-site-fg">
-                  {product.isPlaceholder
-                    ? "DETAILS SOON"
-                    : format(product.price)}
+                  {format(product.price)}
                 </span>
                 <div className="flex items-center gap-2">
                   <WishBtn productId={product.id} />

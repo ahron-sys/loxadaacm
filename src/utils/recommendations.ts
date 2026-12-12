@@ -19,8 +19,7 @@ export function getRecommendations(
       .filter(
         (product) =>
           product.tag === "NEW" ||
-          product.tag === "LIMITED" ||
-          product.isPlaceholder,
+          product.tag === "LIMITED",
       )
 
       .slice(-4)

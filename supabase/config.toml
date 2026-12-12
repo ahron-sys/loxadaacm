@@ -1,0 +1,15 @@
+project_id = "loxada-acm"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+
+[studio]
+enabled = true
+port = 54323
+
+[functions.stripe-webhook]
+verify_jwt = false

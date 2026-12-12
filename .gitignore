@@ -4,7 +4,9 @@ build/
 .cache/
 .env*
 !.env.example
+!supabase/functions/.env.example
 .vite/
+supabase/.temp/
 vite.config.*.timestamp-*
 *.tsbuildinfo
 *-debug.log*

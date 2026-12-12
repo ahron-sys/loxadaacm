@@ -16,7 +16,7 @@ describe("customer order history", () => {
 
         payment_method: "gcash",
 
-        payment_reference: "DEMO-LX-ABC123",
+        payment_reference: "PAY-LX-ABC123",
 
         currency: "PHP",
 

@@ -91,7 +91,7 @@ export default function Wishlist() {
                     />
                     {product.tag && (
                       <div className="absolute top-3 left-3 bg-black text-white font-mono text-xs px-2 py-0.5">
-                        {product.isPlaceholder ? "DETAILS SOON" : product.tag}
+                        {product.tag}
                       </div>
                     )}
                   </div>
@@ -107,9 +107,7 @@ export default function Wishlist() {
                     </h3>
                   </Link>
                   <span className="font-mono text-sm font-bold ml-2 flex-shrink-0">
-                    {product.isPlaceholder
-                      ? "DETAILS SOON"
-                      : format(product.price)}
+                    {format(product.price)}
                   </span>
                 </div>
 
@@ -125,9 +123,7 @@ export default function Wishlist() {
                   }
                   className="w-full py-3 bg-black dark:bg-white text-white dark:text-black font-display font-bold uppercase text-xs tracking-widest hover:bg-gray-900 dark:hover:bg-gray-100 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {product.isPlaceholder
-                    ? "Details coming soon"
-                    : hasAvailableStock(
+                  {hasAvailableStock(
                           product,
                           getDefaultProductOption(product),
                         )
@@ -143,9 +139,7 @@ export default function Wishlist() {
               {products.length} item{products.length !== 1 ? "s" : ""} · Total
               value:{" "}
               <span className="font-bold text-site-fg">
-                {products.some((product) => product.isPlaceholder)
-                  ? "Details pending"
-                  : format(products.reduce((s, p) => s + p.price, 0))}
+                {format(products.reduce((s, p) => s + p.price, 0))}
               </span>
             </p>
             <div className="flex gap-3">

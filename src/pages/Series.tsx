@@ -209,7 +209,7 @@ export default function SeriesPage() {
         </div>
         <p className="mt-8 text-center font-mono text-[0.6rem] leading-5 text-site-muted">
           Series references link to official franchise or publisher sources.
-          Product imagery is illustrative editorial photography from{" "}
+          Product imagery is editorial photography from{" "}
           <a
             href="https://unsplash.com/license"
             target="_blank"

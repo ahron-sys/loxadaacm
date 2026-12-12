@@ -143,12 +143,12 @@ export default function SearchOverlay({ onClose }: SearchOverlayProps) {
                         {p.name}
                       </p>
                       <p className="font-mono text-xs mt-1">
-                        {p.isPlaceholder ? "DETAILS SOON" : format(p.price)}
+                        {format(p.price)}
                       </p>
                     </div>
                     {p.tag && (
                       <span className="font-mono text-xs bg-black text-white dark:bg-white dark:text-black self-start px-1.5 py-0.5">
-                        {p.isPlaceholder ? "DETAILS SOON" : p.tag}
+                        {p.tag}
                       </span>
                     )}
                   </Link>

@@ -8,7 +8,6 @@ import {
   readAdminOrders,
   type AdminOrder,
   type OrderStatus,
-  type PaymentStatus,
 } from "../admin/orders"
 import { csvCell } from "../admin/csv"
 import SupplierProcurement from "../admin/SupplierProcurement"
@@ -43,13 +42,6 @@ const ORDER_STATUSES: OrderStatus[] = [
   "cancelled",
 ]
 
-const PAYMENT_STATUSES: PaymentStatus[] = [
-  "pending",
-  "paid",
-  "failed",
-  "refunded",
-]
-
 const ORDER_PAGE_SIZE = 25
 
 const NAV_ITEMS = [
@@ -63,7 +55,7 @@ const NAV_ITEMS = [
 
   { label: "Sales", target: "sales" },
 
-  { label: "BI & Accounting", target: "bi-analytics" },
+  { label: "Operations", target: "operations" },
 
   { label: "Account", target: "account" },
 ]
@@ -117,8 +109,6 @@ export default function AdminDashboard() {
 
   const [orders, setOrders] = useState<AdminOrder[]>([])
 
-  const [summaryOrders, setSummaryOrders] = useState<AdminOrder[]>([])
-
   const [matchingOrderCount, setMatchingOrderCount] = useState(0)
 
   const [ordersLoading, setOrdersLoading] = useState(true)
@@ -129,11 +119,27 @@ export default function AdminDashboard() {
 
   const [savingOrderId, setSavingOrderId] = useState<string | null>(null)
 
+  const [fulfillmentOrderId, setFulfillmentOrderId] = useState("")
+
+  const [shipmentCarrier, setShipmentCarrier] = useState("")
+
+  const [shipmentTracking, setShipmentTracking] = useState("")
+
+  const [returnItemId, setReturnItemId] = useState("")
+
+  const [returnQuantity, setReturnQuantity] = useState("1")
+
+  const [returnReason, setReturnReason] = useState("")
+
+  const [returnRestock, setReturnRestock] = useState(true)
+
   const [savingStockKey, setSavingStockKey] = useState<string | null>(null)
 
   const [refreshingInventory, setRefreshingInventory] = useState(false)
 
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({})
+
+  const [stockAdjustmentReason, setStockAdjustmentReason] = useState("")
 
   const [selectedInventoryVariants, setSelectedInventoryVariants] =
     useState<Record<number, Size>>({})
@@ -160,39 +166,44 @@ export default function AdminDashboard() {
 
   const [toast, setToast] = useState("")
 
-  const [biLoading, setBiLoading] = useState(true)
-  const [biError, setBiError] = useState("")
-  const [biHealthCounts, setBiHealthCounts] = useState<Record<string, number>>(
-    {},
+  const [operationalLoading, setOperationalLoading] = useState(true)
+  const [operationalError, setOperationalError] = useState("")
+  const [operationalSummary, setOperationalSummary] = useState({
+    total_orders: 0,
+    pending_orders: 0,
+    confirmed_orders: 0,
+    processing_orders: 0,
+    shipped_orders: 0,
+    delivered_orders: 0,
+    cancelled_orders: 0,
+    paid_orders: 0,
+    paid_revenue: 0,
+    pending_revenue: 0,
+    cancelled_value: 0,
+    current_month_orders: 0,
+    current_month_paid_revenue: 0,
+    current_month_paid_to_fulfill: 0,
+  })
+  const [operationalHealthCounts, setOperationalHealthCounts] = useState<
+    Record<string, number>
+  >({})
+  const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
+  const [operationalSales, setOperationalSales] = useState<
+    { sale_date: string; paid_order_count: number; paid_revenue: number }[]
+  >([])
+  const [accountRole, setAccountRole] = useState<"admin" | "manager" | null>(
+    null,
   )
-  const [biInventoryRows, setBiInventoryRows] = useState(0)
-  const [biRestockRows, setBiRestockRows] = useState<{
-    product_name: string
-    product_variant: string
-    warehouse_name: string
-    quantity_on_hand: number
-    recommended_restock_units: number
-  }[]>([])
-  const [biTrialBalance, setBiTrialBalance] = useState<{
-    account_code: string
-    account_name: string
-    account_type: string
-    total_debits_php: number
-    total_credits_php: number
-    ending_balance_php: number
-  }[]>([])
-  const [biProfitTotals, setBiProfitTotals] = useState<{
-    netRevenuePhp: number
-    operatingProfitPhp: number
-    daysCount: number
-    firstDate: string | null
-    lastDate: string | null
-  } | null>(null)
-  const [biSalesTotals, setBiSalesTotals] = useState<{
-    units: number
-    netRevenuePhp: number
-    latestMonth: string | null
-  } | null>(null)
+  const [profiles, setProfiles] = useState<
+    {
+      id: string
+      full_name: string
+      role: "customer" | "manager" | "admin"
+      phone: string
+      created_at: string
+    }[]
+  >([])
+  const [profilesLoading, setProfilesLoading] = useState(true)
 
   const ordersRequestId = useRef(0)
 
@@ -206,7 +217,7 @@ export default function AdminDashboard() {
     try {
       const client = getSupabaseClient()
       const orderFields =
-        "id, order_number, email, status, payment_status, payment_method, payment_reference, shipping_address, currency, total, created_at, order_items(product_name, quantity)"
+        "id, order_number, email, status, payment_status, payment_method, payment_reference, shipping_address, currency, total, created_at, order_items(id, product_name, quantity)"
       const start = dateFrom ? new Date(`${dateFrom}T00:00:00`) : null
       const end = dateTo ? new Date(`${dateTo}T00:00:00`) : null
       if (end) end.setDate(end.getDate() + 1)
@@ -237,25 +248,13 @@ export default function AdminDashboard() {
         )
       }
 
-      const [
-        { data, error, count },
-        { data: summaryData, error: summaryError },
-      ] = await Promise.all([
-        pageQuery,
-        client
-          .from("orders")
-          .select(orderFields)
-          .order("created_at", { ascending: false })
-          .limit(100),
-      ])
+      const { data, error, count } = await pageQuery
 
       if (error) throw error
-      if (summaryError) throw summaryError
 
       if (requestId !== ordersRequestId.current) return
       setOrders(readAdminOrders(data))
       setMatchingOrderCount(count ?? 0)
-      setSummaryOrders(readAdminOrders(summaryData))
     } catch (error) {
       if (requestId !== ordersRequestId.current) return
       setOrdersError(
@@ -285,108 +284,75 @@ export default function AdminDashboard() {
       ?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" })
   }, [activeNav])
 
-  const loadBiAnalytics = useCallback(async () => {
-    setBiLoading(true)
-    setBiError("")
+  const loadOperationalReporting = useCallback(async () => {
+    setOperationalLoading(true)
+    setOperationalError("")
     try {
       const client = getSupabaseClient()
-      const [healthRes, restockRes, trialRes, profitRes, salesRes] =
+      const [summaryRes, healthRes, salesRes, profilesRes, userRes] =
         await Promise.all([
-          client
-            .from("analytics_v_inventory_health")
-            .select("inventory_health"),
-          client
-            .from("analytics_v_restock_recommendations")
-            .select(
-              "product_name, product_variant, warehouse_name, quantity_on_hand, recommended_restock_units",
-            )
-            .gt("recommended_restock_units", 0)
-            .order("recommended_restock_units", { ascending: false })
-            .limit(10),
-          client
-            .from("analytics_v_trial_balance")
-            .select(
-              "account_code, account_name, account_type, total_debits_php, total_credits_php, ending_balance_php",
-            )
-            .order("account_code"),
-          client
-            .from("analytics_v_profit_daily")
-            .select(
-              "date_key, net_revenue_after_refunds_php, operating_profit_php",
-            ),
-          client
-            .from("analytics_v_sales_monthly")
-            .select(
-              "month_start, units_sold, net_revenue_php, data_classification",
-            )
-            .order("month_start", { ascending: true }),
-        ])
+        client.from("admin_v_operational_summary").select("*").maybeSingle(),
+        client.from("admin_v_inventory_health").select("inventory_health"),
+        client
+          .from("admin_v_sales_daily")
+          .select("sale_date, paid_order_count, paid_revenue")
+          .gte(
+            "sale_date",
+            new Date(Date.now() - 13 * 86_400_000)
+              .toISOString()
+              .slice(0, 10),
+          )
+          .order("sale_date", { ascending: true }),
+        client
+          .from("profiles")
+          .select("id, full_name, role, phone, created_at")
+          .order("created_at", { ascending: false })
+          .range(0, 99),
+        client.auth.getUser(),
+      ])
 
+      if (summaryRes.error) throw summaryRes.error
       if (healthRes.error) throw healthRes.error
-      if (restockRes.error) throw restockRes.error
-      if (trialRes.error) throw trialRes.error
-      if (profitRes.error) throw profitRes.error
       if (salesRes.error) throw salesRes.error
+      if (profilesRes.error) throw profilesRes.error
+      if (userRes.error) throw userRes.error
+
+      if (summaryRes.data) setOperationalSummary(summaryRes.data)
 
       const counts: Record<string, number> = {}
       for (const row of healthRes.data ?? []) {
         const key = String(row.inventory_health ?? "unknown")
         counts[key] = (counts[key] ?? 0) + 1
       }
-      setBiHealthCounts(counts)
-      setBiInventoryRows(healthRes.data?.length ?? 0)
-      setBiRestockRows(restockRes.data ?? [])
-      setBiTrialBalance(trialRes.data ?? [])
+      setOperationalHealthCounts(counts)
+      setOperationalInventoryRows(healthRes.data?.length ?? 0)
+      setOperationalSales(salesRes.data ?? [])
+      setProfiles(profilesRes.data ?? [])
 
-      let netRevenuePhp = 0
-      let operatingProfitPhp = 0
-      const profitRows = profitRes.data ?? []
-      const profitDates = profitRows
-        .map((row) => row.date_key)
-        .filter((value): value is string => typeof value === "string")
-        .sort()
-      for (const row of profitRows) {
-        netRevenuePhp += Number(row.net_revenue_after_refunds_php ?? 0)
-        operatingProfitPhp += Number(row.operating_profit_php ?? 0)
-      }
-      setBiProfitTotals({
-        netRevenuePhp,
-        operatingProfitPhp,
-        daysCount: profitRows.length,
-        firstDate: profitDates[0] ?? null,
-        lastDate: profitDates.at(-1) ?? null,
-      })
-
-      const salesRows = salesRes.data ?? []
-      const salesMonths = salesRows
-        .map((row) => row.month_start)
-        .filter((value): value is string => typeof value === "string")
-        .sort()
-      setBiSalesTotals({
-        units: salesRows.reduce(
-          (sum, row) => sum + Number(row.units_sold ?? 0),
-          0,
-        ),
-        netRevenuePhp: salesRows.reduce(
-          (sum, row) => sum + Number(row.net_revenue_php ?? 0),
-          0,
-        ),
-        latestMonth: salesMonths.at(-1) ?? null,
-      })
+      const currentProfile = profilesRes.data?.find(
+        (profile) => profile.id === userRes.data.user?.id,
+      )
+      setAccountRole(
+        currentProfile?.role === "admin" ||
+          currentProfile?.role === "manager"
+          ? currentProfile.role
+          : null,
+      )
     } catch (error) {
-      setBiError(
+      setOperationalError(
         error instanceof Error
           ? error.message
-          : "Unable to load BI & accounting views.",
+          : "Unable to load operational reporting.",
       )
     } finally {
-      setBiLoading(false)
+      setOperationalLoading(false)
+      setProfilesLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void loadBiAnalytics()
-  }, [loadBiAnalytics])
+    void loadOperationalReporting()
+  }, [loadOperationalReporting])
 
   useEffect(() => {
     if (!toast) return
@@ -401,36 +367,10 @@ export default function AdminDashboard() {
   }, [query, statusFilter, paymentFilter, dateFrom, dateTo])
 
   const now = new Date()
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-
-  const currentMonthOrders = summaryOrders.filter(
-    (order) => new Date(order.createdAt) >= monthStart,
+  const paidRevenue = formatCurrency(
+    operationalSummary.current_month_paid_revenue,
+    "PHP",
   )
-
-  const revenueByCurrency = currentMonthOrders
-    .filter((order) => order.paymentStatus === "paid")
-    .reduce((totals, order) => {
-      totals.set(
-        order.currency,
-        (totals.get(order.currency) ?? 0) + order.total,
-      )
-
-      return totals
-    }, new Map<string, number>())
-
-  const paidRevenue = revenueByCurrency.size
-    ? [...revenueByCurrency]
-
-        .map(([currency, total]) => formatCurrency(total, currency))
-
-        .join(" · ")
-    : formatCurrency(0)
-
-  const unfulfilledOrders = summaryOrders.filter(
-    (order) =>
-      order.paymentStatus === "paid" &&
-      ["pending", "confirmed", "processing"].includes(order.status),
-  ).length
 
   const inventory = PRODUCTS.map((product) => ({
     product,
@@ -492,16 +432,14 @@ export default function AdminDashboard() {
 
     const byDate = new Map(days.map((day) => [day.date, day]))
 
-    for (const order of summaryOrders) {
-      const day = byDate.get(order.createdAt.slice(0, 10))
-
-      if (!day || order.paymentStatus !== "paid") continue
-
-      day.paidOrders += 1
+    for (const row of operationalSales) {
+      const day = byDate.get(row.sale_date)
+      if (!day) continue
+      day.paidOrders = Number(row.paid_order_count ?? 0)
     }
 
     return days
-  }, [summaryOrders])
+  }, [operationalSales])
 
   const maxDailyOrders = Math.max(
     1,
@@ -528,35 +466,150 @@ export default function AdminDashboard() {
     }
   }
 
-  const updatePaymentStatus = async (
-    order: AdminOrder,
-    paymentStatus: PaymentStatus,
-  ) => {
+  const recordCodPayment = async (order: AdminOrder) => {
     setSavingOrderId(order.id)
     try {
-      const { data, error } = await getSupabaseClient()
-        .from("orders")
-        .update({ payment_status: paymentStatus })
-        .eq("id", order.id)
-        .select("id")
-        .maybeSingle()
+      const { error } = await getSupabaseClient().rpc("record_cod_payment", {
+        p_order_id: order.id,
+        p_reference: null,
+      })
 
       if (error) throw error
-      if (!data)
-        throw new Error("The order was not found or could not be updated.")
 
       setOrders((current) =>
         current.map((item) =>
-          item.id === order.id ? { ...item, paymentStatus } : item,
+          item.id === order.id
+            ? {
+                ...item,
+                paymentStatus: "paid",
+                status:
+                  item.status === "pending" ? "confirmed" : item.status,
+              }
+            : item,
         ),
       )
       void refreshOrders()
-      setToast(`${order.orderNumber} payment marked ${paymentStatus}.`)
+      setToast(`${order.orderNumber} COD payment recorded.`)
     } catch (error) {
       setToast(
         error instanceof Error
           ? error.message
-          : "Unable to update payment status.",
+          : "Unable to record COD payment.",
+      )
+    } finally {
+      setSavingOrderId(null)
+    }
+  }
+
+  const refundPayment = async (order: AdminOrder) => {
+    setSavingOrderId(order.id)
+    try {
+      const { error } = await getSupabaseClient().functions.invoke(
+        "refund-payment",
+        { body: { order_id: order.id } },
+      )
+      if (error) throw error
+      setToast(
+        `${order.orderNumber} refund submitted to the payment provider.`,
+      )
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to refund the payment.",
+      )
+    } finally {
+      setSavingOrderId(null)
+    }
+  }
+
+  const createShipment = async () => {
+    if (!fulfillmentOrderId) {
+      setToast("Choose an order to ship.")
+      return
+    }
+    setSavingOrderId(fulfillmentOrderId)
+    try {
+      const { error } = await getSupabaseClient().rpc("create_shipment", {
+        p_order_id: fulfillmentOrderId,
+        p_carrier: shipmentCarrier,
+        p_tracking_number: shipmentTracking,
+      })
+      if (error) throw error
+      setShipmentCarrier("")
+      setShipmentTracking("")
+      void refreshOrders()
+      setToast("Shipment recorded.")
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to record the shipment.",
+      )
+    } finally {
+      setSavingOrderId(null)
+    }
+  }
+
+  const createReturn = async () => {
+    if (!fulfillmentOrderId || !returnItemId || !returnReason.trim()) {
+      setToast("Choose an order, item, and return reason.")
+      return
+    }
+
+    const quantity = Number(returnQuantity)
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      setToast("Return quantity must be a positive whole number.")
+      return
+    }
+
+    setSavingOrderId(fulfillmentOrderId)
+    try {
+      const { error } = await getSupabaseClient().rpc("create_return", {
+        p_order_id: fulfillmentOrderId,
+        p_reason: returnReason,
+        p_items: [{ order_item_id: returnItemId, quantity }],
+        p_restock: returnRestock,
+      })
+      if (error) throw error
+      setReturnItemId("")
+      setReturnQuantity("1")
+      setReturnReason("")
+      void refreshOrders()
+      setToast("Return recorded.")
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to record the return.",
+      )
+    } finally {
+      setSavingOrderId(null)
+    }
+  }
+
+  const updateProfileRole = async (
+    profileId: string,
+    role: "customer" | "manager" | "admin",
+  ) => {
+    setSavingOrderId(profileId)
+    try {
+      const { error } = await getSupabaseClient().rpc("update_user_role", {
+        p_user_id: profileId,
+        p_role: role,
+      })
+      if (error) throw error
+      setProfiles((current) =>
+        current.map((profile) =>
+          profile.id === profileId ? { ...profile, role } : profile,
+        ),
+      )
+      setToast("User role updated.")
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to update the user role.",
       )
     } finally {
       setSavingOrderId(null)
@@ -572,22 +625,13 @@ export default function AdminDashboard() {
     setSavingOrderId(order.id)
 
     try {
-      const { data, error } = await getSupabaseClient()
-
-        .from("orders")
-
-        .update({ status })
-
-        .eq("id", order.id)
-
-        .select("id")
-
-        .maybeSingle()
+      const { error } = await getSupabaseClient().rpc("update_order_status", {
+        p_order_id: order.id,
+        p_status: status,
+        p_reason: null,
+      })
 
       if (error) throw error
-
-      if (!data)
-        throw new Error("The order was not found or could not be updated.")
 
       setOrders((current) =>
         current.map((item) =>
@@ -633,19 +677,30 @@ export default function AdminDashboard() {
     setSavingStockKey(stockKey)
 
     try {
-      const { data, error } = await getSupabaseClient()
-        .from("product_variants")
-        .update({ stock })
-        .eq("product_id", product.id)
-        .eq("size", size)
-        .select("product_id, size, stock")
-        .maybeSingle()
+      if (!stockAdjustmentReason.trim()) {
+        throw new Error("Enter a reason for the stock adjustment.")
+      }
 
+      const variantId = (
+        await getSupabaseClient()
+          .from("product_variants")
+          .select("id")
+          .eq("product_id", product.id)
+          .eq("size", size)
+          .maybeSingle()
+      ).data?.id
+      if (!variantId) throw new Error("The inventory variant was not found.")
+
+      const { error } = await getSupabaseClient().rpc("adjust_inventory", {
+        p_product_variant_id: variantId,
+        p_new_stock: stock,
+        p_reason: stockAdjustmentReason,
+      })
       if (error) throw error
-      if (!data) throw new Error("The inventory variant was not found.")
 
-      product.stock[size] = data.stock
-      setStockDrafts((current) => ({ ...current, [stockKey]: `${data.stock}` }))
+      product.stock[size] = stock
+      setStockDrafts((current) => ({ ...current, [stockKey]: `${stock}` }))
+      setStockAdjustmentReason("")
       setToast(`${product.name} · ${size} stock saved.`)
     } catch (error) {
       setToast(
@@ -859,16 +914,16 @@ export default function AdminDashboard() {
               Store overview
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-black/60">
-              Inventory is hydrated from Supabase variants. Order metrics use
-              the latest 100 loaded records; visitor and acquisition analytics
-              are not connected.
+              Inventory and order metrics are calculated from live operational
+              database records.
             </p>
             <div className="mt-7 grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-5">
               {[
                 {
                   label: "Orders this month",
 
-                  value: currentMonthOrders.length.toLocaleString(),
+                  value:
+                    operationalSummary.current_month_orders.toLocaleString(),
                 },
 
                 {
@@ -880,7 +935,8 @@ export default function AdminDashboard() {
                 {
                   label: "Paid to fulfill",
 
-                  value: unfulfilledOrders.toLocaleString(),
+                  value:
+                    operationalSummary.current_month_paid_to_fulfill.toLocaleString(),
                 },
 
                 { label: "Units in stock", value: totalStock.toLocaleString() },
@@ -1072,28 +1128,7 @@ export default function AdminDashboard() {
                         {formatCurrency(order.total, order.currency)}
                       </td>
                       <td className="px-5 py-4 font-mono text-xs uppercase">
-                        <label>
-                          <span className="sr-only">
-                            Update payment status for {order.orderNumber}
-                          </span>
-                          <select
-                            value={order.paymentStatus}
-                            disabled={savingOrderId === order.id}
-                            onChange={(event) =>
-                              void updatePaymentStatus(
-                                order,
-                                event.target.value as PaymentStatus,
-                              )
-                            }
-                            className="border border-black/15 bg-transparent px-2 py-1 font-mono text-[0.65rem] uppercase outline-none hover:border-black disabled:opacity-50"
-                          >
-                            {PAYMENT_STATUSES.map((status) => (
-                              <option key={status} value={status}>
-                                {status}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                        <p>{order.paymentStatus}</p>
                         <p className="mt-1 text-[0.6rem] text-black/50">
                           {order.paymentMethod}
                         </p>
@@ -1102,6 +1137,28 @@ export default function AdminDashboard() {
                             Ref: {order.paymentReference}
                           </p>
                         )}
+                        {order.paymentMethod === "cod" &&
+                          order.paymentStatus === "pending" && (
+                            <button
+                              type="button"
+                              disabled={savingOrderId === order.id}
+                              onClick={() => void recordCodPayment(order)}
+                              className="mt-2 border border-black/20 px-2 py-1 text-[0.6rem] uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                            >
+                              Record COD payment
+                            </button>
+                          )}
+                        {order.paymentMethod === "gcash" &&
+                          order.paymentStatus === "paid" && (
+                            <button
+                              type="button"
+                              disabled={savingOrderId === order.id}
+                              onClick={() => void refundPayment(order)}
+                              className="mt-2 border border-black/20 px-2 py-1 text-[0.6rem] uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                            >
+                              Refund payment
+                            </button>
+                          )}
                       </td>
                       <td className="px-5 py-4">
                         <label>
@@ -1205,6 +1262,116 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </div>
+            <div className="grid gap-5 border-t border-black/10 p-5 sm:p-6 lg:grid-cols-2">
+              <div>
+                <h3 className="font-display text-lg font-black uppercase">
+                  Shipment
+                </h3>
+                <p className="mt-1 text-xs text-black/55">
+                  Record a carrier and tracking number for a paid order.
+                </p>
+                <div className="mt-4 grid gap-3">
+                  <select
+                    value={fulfillmentOrderId}
+                    onChange={(event) => {
+                      setFulfillmentOrderId(event.target.value)
+                      setReturnItemId("")
+                    }}
+                    className="border border-black/15 bg-transparent px-3 py-2 font-mono text-xs"
+                  >
+                    <option value="">Select an order</option>
+                    {orders.map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.orderNumber} · {order.status}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={shipmentCarrier}
+                    onChange={(event) => setShipmentCarrier(event.target.value)}
+                    placeholder="Carrier"
+                    className="border border-black/15 bg-transparent px-3 py-2 font-mono text-xs"
+                  />
+                  <input
+                    value={shipmentTracking}
+                    onChange={(event) =>
+                      setShipmentTracking(event.target.value)
+                    }
+                    placeholder="Tracking number"
+                    className="border border-black/15 bg-transparent px-3 py-2 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingOrderId === fulfillmentOrderId}
+                    onClick={() => void createShipment()}
+                    className="self-start border border-black/20 px-4 py-2 font-mono text-xs uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                  >
+                    Record shipment
+                  </button>
+                </div>
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-black uppercase">
+                  Return
+                </h3>
+                <p className="mt-1 text-xs text-black/55">
+                  Record a delivered item return and optionally restore stock.
+                </p>
+                <div className="mt-4 grid gap-3">
+                  <select
+                    value={returnItemId}
+                    onChange={(event) => setReturnItemId(event.target.value)}
+                    disabled={
+                      !orders.find((order) => order.id === fulfillmentOrderId)
+                        ?.items.length
+                    }
+                    className="border border-black/15 bg-transparent px-3 py-2 font-mono text-xs"
+                  >
+                    <option value="">Select an item</option>
+                    {orders
+                      .find((order) => order.id === fulfillmentOrderId)
+                      ?.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.productName} · quantity {item.quantity}
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={returnQuantity}
+                    onChange={(event) => setReturnQuantity(event.target.value)}
+                    placeholder="Return quantity"
+                    className="border border-black/15 bg-transparent px-3 py-2 font-mono text-xs"
+                  />
+                  <input
+                    value={returnReason}
+                    onChange={(event) => setReturnReason(event.target.value)}
+                    placeholder="Return reason"
+                    className="border border-black/15 bg-transparent px-3 py-2 font-mono text-xs"
+                  />
+                  <label className="flex items-center gap-2 font-mono text-xs">
+                    <input
+                      type="checkbox"
+                      checked={returnRestock}
+                      onChange={(event) =>
+                        setReturnRestock(event.target.checked)
+                      }
+                    />
+                    Restore returned inventory
+                  </label>
+                  <button
+                    type="button"
+                    disabled={savingOrderId === fulfillmentOrderId}
+                    onClick={() => void createReturn()}
+                    className="self-start border border-black/20 px-4 py-2 font-mono text-xs uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                  >
+                    Record return
+                  </button>
+                </div>
+              </div>
+            </div>
           </section>
 
           <section
@@ -1303,6 +1470,17 @@ export default function AdminDashboard() {
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row">
+                    <label>
+                      <span className="sr-only">Stock adjustment reason</span>
+                      <input
+                        value={stockAdjustmentReason}
+                        onChange={(event) =>
+                          setStockAdjustmentReason(event.target.value)
+                        }
+                        placeholder="Adjustment reason"
+                        className="w-full border border-black/15 bg-transparent px-3 py-2 font-mono text-xs outline-none placeholder:text-black/40 focus:border-black sm:w-52"
+                      />
+                    </label>
                     <label>
                       <span className="sr-only">Filter products by series</span>
                       <select
@@ -1497,6 +1675,81 @@ export default function AdminDashboard() {
 
           <div className={activeNav === "Account" ? "" : "hidden"}>
             <AccountSettings />
+            <section className="mt-6 border border-black/15 bg-white/45 p-5 sm:p-6">
+              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                <div>
+                  <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
+                    User administration
+                  </p>
+                  <h2 className="mt-1 font-display text-2xl font-black uppercase">
+                    Accounts
+                  </h2>
+                </div>
+                <p className="font-mono text-[0.65rem] text-black/50">
+                  Showing the latest 100 profiles
+                </p>
+              </div>
+              {profilesLoading ? (
+                <p className="mt-5 font-mono text-xs text-black/55">
+                  Loading accounts…
+                </p>
+              ) : (
+                <div className="mt-5 overflow-x-auto">
+                  <table className="w-full min-w-[44rem] text-left">
+                    <thead>
+                      <tr className="border-b border-black/10 font-mono text-[0.6rem] uppercase text-black/50">
+                        <th className="px-3 py-3 font-normal">Name</th>
+                        <th className="px-3 py-3 font-normal">Phone</th>
+                        <th className="px-3 py-3 font-normal">Role</th>
+                        <th className="px-3 py-3 font-normal">Created</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {profiles.map((profile) => (
+                        <tr
+                          key={profile.id}
+                          className="border-b border-black/10 text-sm last:border-0"
+                        >
+                          <td className="px-3 py-3">{profile.full_name}</td>
+                          <td className="px-3 py-3 font-mono text-xs">
+                            {profile.phone || "—"}
+                          </td>
+                          <td className="px-3 py-3">
+                            {accountRole === "admin" ? (
+                              <select
+                                value={profile.role}
+                                disabled={savingOrderId === profile.id}
+                                onChange={(event) =>
+                                  void updateProfileRole(
+                                    profile.id,
+                                    event.target.value as
+                                      | "customer"
+                                      | "manager"
+                                      | "admin",
+                                  )
+                                }
+                                className="border border-black/15 bg-transparent px-2 py-1 font-mono text-xs"
+                              >
+                                <option value="customer">Customer</option>
+                                <option value="manager">Manager</option>
+                                <option value="admin">Admin</option>
+                              </select>
+                            ) : (
+                              <span className="font-mono text-xs uppercase">
+                                {profile.role}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 font-mono text-xs text-black/55">
+                            {formatDate(profile.created_at)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </div>
 
           <section
@@ -1537,207 +1790,118 @@ export default function AdminDashboard() {
               ))}
             </div>
             <p className="mt-3 font-mono text-xs text-black/55">
-              Based on the latest 100 loaded orders. Visits, conversion rates,
-              and acquisition sources are not recorded by the current database.
+              Based on live paid orders across the most recent 14 days.
             </p>
           </section>
 
           <section
-            id="bi-analytics"
+            id="operations"
             className={`${
-              activeNav === "BI & Accounting" ? "" : "hidden"
+              activeNav === "Operations" ? "" : "hidden"
             } scroll-mt-24 space-y-6 border border-black/15 bg-white/45 p-5 sm:p-6`}
           >
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
                 <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-                  Simulated BI &amp; Management Ledger · Supabase Views
+                  Live operational reporting · Supabase views
                 </p>
                 <h2 className="mt-1 font-display text-2xl font-black uppercase">
-                  BI &amp; Accounting
+                  Operations
                 </h2>
               </div>
               <button
                 type="button"
-                disabled={biLoading}
-                onClick={() => void loadBiAnalytics()}
+                disabled={operationalLoading}
+                onClick={() => void loadOperationalReporting()}
                 className="self-start border border-black/20 px-4 py-2 font-mono text-xs uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-50"
               >
-                {biLoading ? "Loading…" : "Refresh BI"}
+                {operationalLoading ? "Loading…" : "Refresh operations"}
               </button>
             </div>
 
-            {biError && (
+            {operationalError && (
               <p
                 role="alert"
                 className="border-l-2 border-red-700 px-4 py-3 font-mono text-xs text-red-800"
               >
-                {biError}
+                {operationalError}
               </p>
             )}
 
-            <div className="grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-4">
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Simulated Net Revenue
+                  Total paid revenue
                 </p>
                 <p className="mt-3 font-display text-2xl font-black">
-                  {formatCurrency(biProfitTotals?.netRevenuePhp ?? 0, "PHP")}
+                  {formatCurrency(operationalSummary.paid_revenue, "PHP")}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  {biProfitTotals?.daysCount
-                    ? `${biProfitTotals.daysCount} modeled profit days`
-                    : "No modeled profit rows"}
+                  {operationalSummary.paid_orders.toLocaleString()} paid orders
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Simulated Operating Profit
+                  Awaiting payment
                 </p>
                 <p className="mt-3 font-display text-2xl font-black">
-                  {formatCurrency(
-                    biProfitTotals?.operatingProfitPhp ?? 0,
-                    "PHP",
-                  )}
+                  {formatCurrency(operationalSummary.pending_revenue, "PHP")}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  Revenue less refunds, COGS, and modeled expenses
+                  Pending payment value
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Simulated Units Sold
+                  Total orders
                 </p>
                 <p className="mt-3 font-display text-2xl font-black">
-                  {(biSalesTotals?.units ?? 0).toLocaleString()}
+                  {operationalSummary.total_orders.toLocaleString()}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  {biSalesTotals?.latestMonth
-                    ? `Latest modeled month: ${biSalesTotals.latestMonth.slice(0, 7)}`
-                    : "No modeled sales rows"}
+                  All operational orders
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Inventory Health ({biInventoryRows} variants/warehouses)
+                  Live inventory health ({operationalInventoryRows} variants)
                 </p>
                 <p className="mt-3 font-mono text-xs leading-6">
-                  Healthy: {biHealthCounts.healthy ?? 0} · Reorder:{" "}
-                  {biHealthCounts.reorder ?? 0} · Stockout:{" "}
-                  {biHealthCounts.stockout ?? 0} · Excess:{" "}
-                  {biHealthCounts.excess ?? 0}
-                </p>
-              </article>
-              <article className="border-b border-r border-black/15 p-4">
-                <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Trial Balance (Debits = Credits)
-                </p>
-                <p className="mt-3 font-display text-2xl font-black">
-                  {biTrialBalance.length
-                    ? formatCurrency(
-                        biTrialBalance.reduce(
-                          (sum, row) => sum + Number(row.total_debits_php ?? 0),
-                          0,
-                        ),
-                        "PHP",
-                      )
-                    : "Not configured"}
-                </p>
-                <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  {biTrialBalance.length
-                    ? "Ledger total from configured chart accounts"
-                    : "No chart of accounts is currently loaded"}
+                  Healthy: {operationalHealthCounts.healthy ?? 0} · Reorder:{" "}
+                  {operationalHealthCounts.reorder ?? 0} · Stockout:{" "}
+                  {operationalHealthCounts.stockout ?? 0} · Excess:{" "}
+                  {operationalHealthCounts.excess ?? 0}
                 </p>
               </article>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="border border-black/10">
-                <div className="border-b border-black/10 px-4 py-3">
-                  <h3 className="font-display text-sm font-bold uppercase">
-                    Top Restock Recommendations
-                  </h3>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left font-mono text-xs">
-                    <thead>
-                      <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
-                        <th className="px-4 py-2 font-normal">Product</th>
-                        <th className="px-4 py-2 font-normal">Warehouse</th>
-                        <th className="px-4 py-2 font-normal">On Hand</th>
-                        <th className="px-4 py-2 font-normal">Restock</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {biRestockRows.map((row, idx) => (
-                        <tr
-                          key={`${row.product_name}-${row.product_variant}-${idx}`}
-                          className="border-b border-black/10 last:border-0"
-                        >
-                          <td className="px-4 py-2">
-                            {row.product_name} ({row.product_variant})
-                          </td>
-                          <td className="px-4 py-2">{row.warehouse_name}</td>
-                          <td className="px-4 py-2">{row.quantity_on_hand}</td>
-                          <td className="px-4 py-2 font-bold">
-                            +{row.recommended_restock_units}
-                          </td>
-                        </tr>
-                      ))}
-                      {!biLoading && biRestockRows.length === 0 && (
-                        <tr>
-                          <td
-                            colSpan={4}
-                            className="px-4 py-6 text-center text-black/50"
-                          >
-                            No restock recommendations loaded.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+            <div className="border border-black/10">
+              <div className="border-b border-black/10 px-4 py-3">
+                <h3 className="font-display text-sm font-bold uppercase">
+                  Fulfillment status
+                </h3>
               </div>
-
-              <div className="border border-black/10">
-                <div className="border-b border-black/10 px-4 py-3">
-                  <h3 className="font-display text-sm font-bold uppercase">
-                    Simulated Trial Balance ({biTrialBalance.length} accounts)
-                  </h3>
-                </div>
-                <div className="max-h-72 overflow-auto">
-                  <table className="w-full text-left font-mono text-xs">
-                    <thead className="sticky top-0 bg-[#f2f1ed]">
-                      <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
-                        <th className="px-4 py-2 font-normal">Account</th>
-                        <th className="px-4 py-2 font-normal">Type</th>
-                        <th className="px-4 py-2 font-normal">Ending (PHP)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {biTrialBalance.map((row) => (
-                        <tr
-                          key={row.account_code}
-                          className="border-b border-black/10 last:border-0"
-                        >
-                          <td className="px-4 py-2">
-                            {row.account_code} · {row.account_name}
-                          </td>
-                          <td className="px-4 py-2 uppercase text-black/55">
-                            {row.account_type}
-                          </td>
-                          <td className="px-4 py-2">
-                            {formatCurrency(
-                              Number(row.ending_balance_php ?? 0),
-                              "PHP",
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <dl className="grid gap-px bg-black/10 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  ["Pending", operationalSummary.pending_orders],
+                  ["Confirmed", operationalSummary.confirmed_orders],
+                  ["Processing", operationalSummary.processing_orders],
+                  ["Shipped", operationalSummary.shipped_orders],
+                  ["Delivered", operationalSummary.delivered_orders],
+                  ["Cancelled", operationalSummary.cancelled_orders],
+                  ["Paid", operationalSummary.paid_orders],
+                  ["Paid to fulfill", operationalSummary.current_month_paid_to_fulfill],
+                ].map(([label, value]) => (
+                  <div key={String(label)} className="bg-white/45 p-4">
+                    <dt className="font-mono text-[0.65rem] uppercase text-black/50">
+                      {label}
+                    </dt>
+                    <dd className="mt-2 font-display text-2xl font-black">
+                      {Number(value).toLocaleString()}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           </section>
 

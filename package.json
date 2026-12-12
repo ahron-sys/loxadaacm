@@ -13,8 +13,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && vitest run && vite build",
-    "seed:buyers": "node scripts/seed-buyer-history.mjs",
-    "seed:buyers:dry-run": "node scripts/seed-buyer-history.mjs --dry-run"
+    "db:deploy": "npx supabase db push",
+    "functions:deploy": "npx supabase functions deploy create-payment-session refund-payment stripe-webhook"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

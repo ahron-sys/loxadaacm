@@ -4,6 +4,8 @@ export type PaymentStatus = "pending" | "paid" | "failed" | "refunded"
 export type PaymentMethod = "card" | "gcash" | "cod"
 
 export interface AdminOrderItem {
+  id: string
+
   productName: string
   quantity: number
 }
@@ -133,6 +135,7 @@ function readOrder(value: unknown): AdminOrder {
   const items = value.order_items.map((item) => {
     if (
       !isRecord(item) ||
+      typeof item.id !== "string" ||
       typeof item.product_name !== "string" ||
       !Number.isInteger(item.quantity) ||
       Number(item.quantity) < 1
@@ -141,6 +144,8 @@ function readOrder(value: unknown): AdminOrder {
     }
 
     return {
+      id: item.id,
+
       productName: item.product_name,
 
       quantity: Number(item.quantity),

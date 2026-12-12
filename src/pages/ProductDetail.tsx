@@ -162,9 +162,7 @@ export default function ProductDetail() {
         ? 1
         : 3)
   const seriesStory = SERIES_STORIES[product.seriesSlug]
-  const galleryLabels = product.isPlaceholder
-    ? ["Collection mood"]
-    : ["Product image", "Construction", "Series world"]
+  const galleryLabels = ["Product image", "Construction", "Series world"]
   const swatchClasses = [
     "bg-black",
     "bg-zinc-600",
@@ -294,7 +292,7 @@ export default function ProductDetail() {
               />
               {product.tag && (
                 <div className="absolute top-3 left-3 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-3 py-1 pointer-events-none">
-                  {product.isPlaceholder ? "DETAILS SOON" : product.tag}
+                  {product.tag}
                 </div>
               )}
               <div className="pointer-events-none absolute bottom-3 left-3 bg-black/60 px-2 py-1 font-mono text-[0.6rem] uppercase tracking-widest text-white backdrop-blur-sm">
@@ -362,9 +360,7 @@ export default function ProductDetail() {
             <div className="flex items-center gap-4 mt-3 mb-5">
               <div>
                 <span className="font-display text-3xl font-bold text-site-fg">
-                  {product.isPlaceholder
-                    ? "PRICE PENDING"
-                    : format(product.price)}
+                  {format(product.price)}
                 </span>
               </div>
               {reviews.length > 0 && (
@@ -380,29 +376,8 @@ export default function ProductDetail() {
               )}
             </div>
 
-            {product.isPlaceholder && (
-              <div
-                role="note"
-                className="mb-5 border border-amber-500/40 bg-amber-500/5 p-4"
-              >
-                <p className="font-mono text-xs font-bold uppercase tracking-widest text-site-fg">
-                  Placeholder listing · not available for sale
-                </p>
-                <p className="mt-2 text-xs leading-5 text-site-muted">
-                  Product name, images, options, price, materials, and
-                  specifications will be added when you provide the approved
-                  details. Inventory is zero.
-                </p>
-              </div>
-            )}
-
             {/* Color / finish selector */}
-            {product.isPlaceholder ? (
-              <div className="mb-6 border-y border-site-border py-4 font-mono text-xs text-site-muted">
-                Color and finish options will be added later.
-              </div>
-            ) : (
-              <div className="mb-6 border-y border-site-border py-4">
+            <div className="mb-6 border-y border-site-border py-4">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="font-display text-sm font-bold uppercase tracking-widest text-site-fg">
                     {colorLabel}
@@ -432,8 +407,7 @@ export default function ProductDetail() {
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
+            </div>
 
             {/* Product option selector */}
             <div className="mb-6">
@@ -458,12 +432,7 @@ export default function ProductDetail() {
                   </div>
                 )}
               </div>
-              {product.isPlaceholder ? (
-                <p className="border border-dashed border-site-border px-4 py-3 font-mono text-xs text-site-muted">
-                  Product options will be listed after details are supplied.
-                </p>
-              ) : (
-                <div className="flex gap-2 flex-wrap">
+              <div className="flex gap-2 flex-wrap">
                   {product.sizes.map((s) => {
                     const qty = product.stock[s]
                     const outOfStock = qty === 0
@@ -500,8 +469,7 @@ export default function ProductDetail() {
                       </div>
                     )
                   })}
-                </div>
-              )}
+              </div>
               {sizeError && (
                 <p className="font-mono text-xs text-red-500 mt-2 animate-fade-up">
                   Please select a size to continue
@@ -552,9 +520,7 @@ export default function ProductDetail() {
                 ? "✓ Added to Bag"
                 : canAdd
                   ? "Add to Bag"
-                  : product.isPlaceholder
-                    ? "Details coming soon"
-                    : "Out of stock"}
+                  : "Out of stock"}
             </button>
             <button
               onClick={handleWishlist}
@@ -949,9 +915,7 @@ export default function ProductDetail() {
                 {product.name}
               </p>
               <p className="font-mono text-sm font-bold text-site-fg">
-                {product.isPlaceholder
-                  ? "PRICE PENDING"
-                  : format(product.price)}
+                {format(product.price)}
               </p>
             </div>
             {/* Recommended items */}
@@ -969,7 +933,7 @@ export default function ProductDetail() {
                     />
                     {p.tag && (
                       <div className="absolute top-3 left-3 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-2 py-0.5">
-                        {p.isPlaceholder ? "DETAILS SOON" : p.tag}
+                        {p.tag}
                       </div>
                     )}
                   </div>
@@ -982,19 +946,16 @@ export default function ProductDetail() {
                 </Link>
                 <div className="flex items-center justify-between mt-1">
                   <span className="font-mono text-sm font-bold text-site-fg">
-                    {p.isPlaceholder ? "DETAILS SOON" : format(p.price)}
+                    {format(p.price)}
                   </span>
                   <button
                     disabled={
-                      p.isPlaceholder ||
                       !hasAvailableStock(p, getDefaultProductOption(p))
                     }
                     onClick={() => addItem(p, getDefaultProductOption(p))}
                     className="font-display font-bold uppercase text-xs tracking-widest border border-site-border px-3 py-1.5 hover:bg-site-fg hover:text-site-bg hover:border-site-fg transition-colors text-site-fg disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {p.isPlaceholder
-                      ? "Details coming soon"
-                      : hasAvailableStock(p, getDefaultProductOption(p))
+                    {hasAvailableStock(p, getDefaultProductOption(p))
                         ? "Quick Add"
                         : "Out of stock"}
                   </button>
@@ -1075,7 +1036,7 @@ export default function ProductDetail() {
                     />
                     {p.tag && (
                       <div className="absolute top-2 left-2 bg-black dark:bg-white text-white dark:text-black font-mono text-xs px-1.5 py-0.5">
-                        {p.isPlaceholder ? "DETAILS SOON" : p.tag}
+                        {p.tag}
                       </div>
                     )}
                   </div>
@@ -1087,7 +1048,7 @@ export default function ProductDetail() {
                       {p.name}
                     </h3>
                     <span className="font-mono text-xs font-bold ml-1 flex-shrink-0 text-site-fg">
-                      {p.isPlaceholder ? "DETAILS SOON" : format(p.price)}
+                      {format(p.price)}
                     </span>
                   </div>
                 </Link>
@@ -1122,7 +1083,7 @@ export default function ProductDetail() {
                     {p.name}
                   </p>
                   <p className="font-mono text-xs text-site-muted">
-                    {p.isPlaceholder ? "DETAILS SOON" : format(p.price)}
+                    {format(p.price)}
                   </p>
                 </Link>
               ))}
@@ -1139,7 +1100,7 @@ export default function ProductDetail() {
               {product.name}
             </p>
             <p className="font-mono text-xs text-site-muted">
-              {product.isPlaceholder ? "PRICE PENDING" : format(product.price)}
+              {format(product.price)}
               {selectedSize ? ` · ${optionLabel} ${selectedSize}` : ""}
             </p>
           </div>
@@ -1152,9 +1113,7 @@ export default function ProductDetail() {
               ? "✓ Added"
               : canAdd
                 ? "Add to Bag"
-                : product.isPlaceholder
-                  ? "Details coming soon"
-                  : "Out of stock"}
+                : "Out of stock"}
           </button>
         </div>
       )}

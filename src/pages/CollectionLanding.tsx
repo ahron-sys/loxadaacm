@@ -126,7 +126,7 @@ export default function CollectionLanding({
                 />
                 {product.tag && (
                   <span className="absolute left-3 top-3 bg-site-fg px-2 py-1 font-mono text-[0.6rem] text-site-bg">
-                    {product.isPlaceholder ? "DETAILS SOON" : product.tag}
+                    {product.tag}
                   </span>
                 )}
               </div>
@@ -138,9 +138,7 @@ export default function CollectionLanding({
                   {product.name}
                 </h3>
                 <span className="font-mono text-xs font-bold text-site-fg">
-                  {product.isPlaceholder
-                    ? "DETAILS SOON"
-                    : format(product.price)}
+                  {format(product.price)}
                 </span>
               </div>
               <div className="mt-1">

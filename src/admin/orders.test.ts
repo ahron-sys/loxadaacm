@@ -15,10 +15,10 @@ const validOrder = {
 
   payment_method: "card",
 
-  payment_reference: "DEMO-LX-2048",
+  payment_reference: "PAY-LX-2048",
 
   shipping_address: {
-    firstName: "Demo",
+    firstName: "Test",
     lastName: "Customer",
     address: "100 Test Lane",
     city: "Tokyo",
@@ -31,7 +31,9 @@ const validOrder = {
 
   created_at: "2026-11-25T10:00:00Z",
 
-  order_items: [{ product_name: "Archive Hoodie", quantity: 2 }],
+  order_items: [
+    { id: "item-id", product_name: "Archive Hoodie", quantity: 2 },
+  ],
 }
 
 describe("readAdminOrders", () => {
@@ -50,10 +52,10 @@ describe("readAdminOrders", () => {
 
         paymentMethod: "card",
 
-        paymentReference: "DEMO-LX-2048",
+        paymentReference: "PAY-LX-2048",
 
         shippingAddress: {
-          firstName: "Demo",
+          firstName: "Test",
           lastName: "Customer",
           address: "100 Test Lane",
           city: "Tokyo",
@@ -66,7 +68,9 @@ describe("readAdminOrders", () => {
 
         createdAt: "2026-11-25T10:00:00Z",
 
-        items: [{ productName: "Archive Hoodie", quantity: 2 }],
+        items: [
+          { id: "item-id", productName: "Archive Hoodie", quantity: 2 },
+        ],
       },
     ])
   })

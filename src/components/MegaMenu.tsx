@@ -9,9 +9,7 @@ interface MegaMenuProps {
 
 export default function MegaMenu({ onClose }: MegaMenuProps) {
   const { format } = useCurrency()
-  const previewProducts = PRODUCTS.filter((p) => p.isPlaceholder).slice(0, 3)
   const newProducts = [
-    ...previewProducts,
     ...PRODUCTS.filter((p) => p.tag === "NEW"),
   ].slice(0, 3)
   const limitedProducts = PRODUCTS.filter((p) => p.tag === "LIMITED").slice(
@@ -100,12 +98,12 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
                       {p.name}
                     </p>
                     <p className="font-mono text-xs text-site-muted mt-0.5">
-                      {p.isPlaceholder ? "DETAILS SOON" : format(p.price)}
+                      {format(p.price)}
                     </p>
                   </div>
                   {p.tag && (
                     <span className="font-mono text-xs self-start bg-black dark:bg-white text-white dark:text-black px-1.5 py-0.5 flex-shrink-0">
-                      {p.isPlaceholder ? "DETAILS SOON" : p.tag}
+                      {p.tag}
                     </span>
                   )}
                 </Link>

@@ -1,9 +1,5 @@
 import { getSupabaseClient } from "../lib/supabase"
-import {
-  ANIME_PRODUCTS,
-  ANIME_SERIES,
-  ANIME_SERIES_STORIES,
-} from "./animeCatalog"
+import { ANIME_SERIES, ANIME_SERIES_STORIES } from "./animeCatalog"
 
 export type Size = "XS" | "S" | "M" | "L" | "XL" | "One Size" | "Standard" | "Deluxe"
 export type Category = "All" | "Hoodies" | "T-Shirts" | "Jackets" | "Knitwear" | "Bottoms" | "Accessories" | "Figurines" | "Collectibles" | "Home & Print"
@@ -35,7 +31,6 @@ export interface Product {
   department?: "Apparel" | "Merchandise"
   optionLabel?: "Size" | "Edition" | "Format"
   colorLabel?: "Color" | "Finish" | "Edition"
-  isPlaceholder?: boolean
 }
 
 export function getDefaultProductOption(product: Product): Size {
@@ -65,7 +60,7 @@ export function getProductRating(productId: number) {
   }
 }
 
-export const PRODUCTS: Product[] = [...ANIME_PRODUCTS]
+export const PRODUCTS: Product[] = []
 export const SERIES_LIST = ANIME_SERIES
 export const SERIES_STORIES = ANIME_SERIES_STORIES
 
@@ -251,32 +246,12 @@ function readColorLabel(value: string | null): Product["colorLabel"] {
   )
 }
 
-export function mergeProductCatalog(databaseProducts: Product[]): Product[] {
-  const databaseProductsById = new Map(
-    databaseProducts.map((product) => [product.id, product]),
-  )
-
-  return ANIME_PRODUCTS.map((product) => {
-    const databaseProduct = databaseProductsById.get(product.id)
-    const inventoryMatchesCatalog =
-      databaseProduct?.seriesSlug === product.seriesSlug &&
-      databaseProduct.category === product.category &&
-      product.sizes.every((size) =>
-        Object.prototype.hasOwnProperty.call(databaseProduct.stock, size),
-      )
-
-    return inventoryMatchesCatalog && databaseProduct
-      ? { ...product, stock: databaseProduct.stock }
-      : product
-  })
-}
-
 export async function hydrateProductCatalog(): Promise<void> {
   const client = getSupabaseClient()
   const { data: productData, error: productsError } = await client
     .from("products")
     .select("*")
-    .lte("id", 50)
+    .eq("is_active", true)
     .order("id")
 
   if (productsError) throw productsError
@@ -290,7 +265,6 @@ export async function hydrateProductCatalog(): Promise<void> {
   const { data: variantData, error: variantsError } = await client
     .from("product_variants")
     .select("product_id, size, stock")
-    .lte("product_id", 50)
 
   if (variantsError) throw variantsError
   const variants = readRows(
@@ -362,5 +336,5 @@ export async function hydrateProductCatalog(): Promise<void> {
     }
   })
 
-  PRODUCTS.splice(0, PRODUCTS.length, ...mergeProductCatalog(databaseProducts))
+  PRODUCTS.splice(0, PRODUCTS.length, ...databaseProducts)
 }

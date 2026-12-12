@@ -854,8 +854,7 @@ export default function SupplierProcurement() {
           Suppliers &amp; receiving
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-black/60">
-          The five sample analytics suppliers are not used here. Add a real
-          vendor, verify it, and assign it to products before creating a
+          Add a verified vendor and assign it to products before creating a
           purchase order. Receiving an approved order records the delivery and
           increases variant stock.
         </p>
@@ -1075,8 +1074,7 @@ export default function SupplierProcurement() {
             ))}
             {!suppliers.length && !loading && (
               <p className="py-2 text-xs text-black/55">
-                No operational suppliers are registered. The simulated analytics
-                suppliers are intentionally kept separate.
+                No operational suppliers are registered.
               </p>
             )}
           </div>
@@ -1348,8 +1346,7 @@ export default function SupplierProcurement() {
         <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
           Orders can use only approved suppliers and product sources with
           reviewed authorization evidence. Print-on-demand suppliers are
-          recorded as sources, but checkout fulfillment is not connected; they
-          do not create stocked purchase orders.
+          recorded as sources, but they do not create stocked purchase orders.
         </p>
         <form
           onSubmit={(event) => void createPurchaseOrder(event)}

@@ -179,7 +179,7 @@ export const router = createBrowserRouter([
         path: "checkout",
         handle: {
           title: "Checkout",
-          description: "Review your bag and complete the sample checkout.",
+          description: "Review your bag and complete checkout.",
         },
         lazy: async () => ({
           Component: (await import("./pages/Checkout")).default,
