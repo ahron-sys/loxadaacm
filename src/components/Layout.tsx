@@ -128,8 +128,6 @@ function StorefrontLayout() {
     window.scrollTo({ top: 0, behavior: "instant" })
   }, [location.pathname])
 
-  const openMega = () => setMegaOpen(true)
-
   const handleSignOut = async () => {
     try {
       await signOut()
@@ -230,27 +228,32 @@ function StorefrontLayout() {
           >
             {navLinks.map(({ to, label, mega }) =>
               mega ? (
-                <div key={to} className="relative" onMouseEnter={openMega}>
+                <div key={to} className="relative flex items-center gap-1">
                   <NavLink
                     to={to}
-                    onFocus={openMega}
+                    onClick={() => setMegaOpen(false)}
+                    aria-current={isSeriesRoute ? "page" : undefined}
+                    className={`nav-link font-display font-bold uppercase text-xs tracking-widest transition-colors ${
+                      isSeriesRoute
+                        ? "text-site-fg"
+                        : "text-site-muted hover:text-site-fg"
+                    }`}
+                  >
+                    {label}
+                  </NavLink>
+                  <button
+                    type="button"
+                    aria-label={`${megaOpen ? "Close" : "Open"} series menu`}
+                    aria-expanded={megaOpen}
+                    aria-controls="series-mega-menu"
+                    onClick={() => setMegaOpen((open) => !open)}
                     onKeyDown={(event) => {
                       if (event.key === "Escape") setMegaOpen(false)
                     }}
-                    aria-haspopup="true"
-                    aria-expanded={megaOpen}
-                    aria-current={location.pathname === to ? "page" : undefined}
-                    className={() =>
-                      `nav-link flex items-center gap-1 font-display font-bold uppercase text-xs tracking-widest transition-colors ${
-                        isSeriesRoute || megaOpen
-                          ? "text-site-fg"
-                          : "text-site-muted hover:text-site-fg"
-                      }`
-                    }
+                    className="rounded-sm p-1 text-site-muted transition-colors hover:text-site-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    {label}
                     <ChevronDownIcon open={megaOpen} />
-                  </NavLink>
+                  </button>
                 </div>
               ) : (
                 <NavLink

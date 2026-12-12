@@ -9,9 +9,7 @@ interface MegaMenuProps {
 
 export default function MegaMenu({ onClose }: MegaMenuProps) {
   const { format } = useCurrency()
-  const newProducts = [
-    ...PRODUCTS.filter((p) => p.tag === "NEW"),
-  ].slice(0, 3)
+  const newProducts = [...PRODUCTS.filter((p) => p.tag === "NEW")].slice(0, 3)
   const limitedProducts = PRODUCTS.filter((p) => p.tag === "LIMITED").slice(
     0,
     2,
@@ -19,15 +17,23 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
   const featured = [...newProducts, ...limitedProducts].slice(0, 3)
 
   return (
-    <div className="absolute top-full left-0 right-0 bg-site-bg border-b border-site-border shadow-2xl z-30 animate-slide-in-top">
-      <div className="max-w-7xl mx-auto px-8 py-8">
-        <div className="grid grid-cols-12 gap-8">
-          {/* Series grid — 6 cols */}
-          <div className="col-span-6">
-            <p className="font-mono text-xs tracking-[0.3em] text-site-muted mb-4">
+    <div
+      id="series-mega-menu"
+      className="absolute left-0 right-0 top-full z-30 max-h-[calc(100dvh-7rem)] overflow-y-auto border-b border-site-border bg-site-bg shadow-2xl animate-slide-in-top"
+    >
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
+        <div className="grid gap-8 md:grid-cols-12">
+          <section
+            className="md:col-span-6"
+            aria-labelledby="series-archive-heading"
+          >
+            <p
+              id="series-archive-heading"
+              className="mb-4 font-mono text-xs tracking-[0.3em] text-site-muted"
+            >
               COLLECTION ARCHIVE
             </p>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {SERIES_LIST.map((series) => {
                 const count = PRODUCTS.filter(
                   (p) => p.seriesSlug === series.slug,
@@ -37,21 +43,20 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
                     key={series.slug}
                     to={`/series/${series.slug}`}
                     onClick={onClose}
-                    className="group relative overflow-hidden"
-                    style={{ height: 100 }}
+                    className="group relative h-28 overflow-hidden bg-neutral-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:h-32"
                   >
                     <ImageWithFallback
                       src={series.image}
                       alt={series.name}
-                      className="absolute inset-0 w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-300"
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-black/55 group-hover:bg-black/35 transition-colors" />
-                    <div className="absolute inset-0 p-2 flex flex-col justify-end">
-                      <p className="font-display font-black uppercase text-white text-xs leading-tight">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/5 transition-colors group-hover:from-black/80" />
+                    <div className="absolute inset-0 flex flex-col justify-end p-3">
+                      <p className="font-display text-xs font-black uppercase leading-tight text-white">
                         {series.name}
                       </p>
-                      <p className="font-mono text-white/50 text-xs">
-                        {count}pc
+                      <p className="mt-1 font-mono text-[0.65rem] text-white/75">
+                        {count} {count === 1 ? "piece" : "pieces"}
                       </p>
                     </div>
                   </Link>
@@ -61,37 +66,42 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
             <Link
               to="/series"
               onClick={onClose}
-              className="inline-block mt-4 font-mono text-xs text-site-muted hover:text-site-fg underline underline-offset-4 transition-colors"
+              className="mt-4 inline-flex min-h-10 items-center font-mono text-xs text-site-muted underline underline-offset-4 transition-colors hover:text-site-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              All {SERIES_LIST.length} series →
+              Browse all {SERIES_LIST.length} series →
             </Link>
-          </div>
+          </section>
 
-          {/* Featured products — 4 cols */}
-          <div className="col-span-4">
-            <p className="font-mono text-xs tracking-[0.3em] text-site-muted mb-4">
+          <section
+            className="md:col-span-4"
+            aria-labelledby="featured-now-heading"
+          >
+            <p
+              id="featured-now-heading"
+              className="mb-4 font-mono text-xs tracking-[0.3em] text-site-muted"
+            >
               FEATURED NOW
             </p>
-            <div className="flex flex-col gap-3">
+            <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1">
               {featured.map((p) => (
                 <Link
                   key={p.id}
                   to={`/product/${p.id}`}
                   onClick={onClose}
-                  className="flex gap-3 group"
+                  className="group flex min-w-0 gap-3 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
                 >
-                  <div className="w-14 h-16 flex-shrink-0 overflow-hidden bg-site-card">
+                  <div className="h-20 w-16 shrink-0 overflow-hidden bg-site-card">
                     <ImageWithFallback
                       src={p.images[0]}
                       alt={p.name}
-                      className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-300"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-mono text-xs text-site-muted">
+                    <p className="truncate font-mono text-xs text-site-muted">
                       {p.series}
                     </p>
-                    <p className="font-display font-bold uppercase text-sm leading-tight group-hover:underline text-site-fg">
+                    <p className="line-clamp-2 font-display text-sm font-bold uppercase leading-tight text-site-fg group-hover:underline">
                       {p.name}
                     </p>
                     <p className="font-mono text-xs text-site-muted mt-0.5">
@@ -106,14 +116,19 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
                 </Link>
               ))}
             </div>
-          </div>
+          </section>
 
-          {/* Quick links — 2 cols */}
-          <div className="col-span-2">
-            <p className="font-mono text-xs tracking-[0.3em] text-site-muted mb-4">
+          <section
+            className="md:col-span-2"
+            aria-labelledby="quick-links-heading"
+          >
+            <p
+              id="quick-links-heading"
+              className="mb-4 font-mono text-xs tracking-[0.3em] text-site-muted"
+            >
               QUICK LINKS
             </p>
-            <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-1">
               {[
                 { to: "/shop", label: "Shop All" },
                 { to: "/shop?tag=NEW", label: "New Arrivals" },
@@ -126,7 +141,7 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
                   key={to}
                   to={to}
                   onClick={onClose}
-                  className="font-display font-bold uppercase text-sm text-site-fg hover:text-site-muted transition-colors"
+                  className="flex min-h-9 items-center font-display text-sm font-bold uppercase text-site-fg transition-colors hover:text-site-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
                   {label}
                 </Link>
@@ -134,15 +149,15 @@ export default function MegaMenu({ onClose }: MegaMenuProps) {
             </div>
 
             {/* Promo card */}
-            <div className="mt-5 p-4 bg-black text-white">
-              <p className="font-mono text-xs text-gray-400 mb-1">
+            <div className="mt-5 border border-site-border bg-black p-4 text-white">
+              <p className="mb-1 font-mono text-xs text-gray-400">
                 FREE SHIPPING
               </p>
-              <p className="font-display font-bold uppercase text-sm leading-tight">
+              <p className="font-display text-sm font-bold uppercase leading-tight">
                 On orders over {format(3000)}
               </p>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>
