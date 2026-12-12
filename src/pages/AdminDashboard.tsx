@@ -7,7 +7,7 @@ import {
   type FormEvent,
 } from "react"
 
-import { Link, useNavigate } from "react-router"
+import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { endAdminSession } from "../admin/auth"
 
@@ -17,7 +17,6 @@ import {
   type OrderStatus,
 } from "../admin/orders"
 import { csvCell } from "../admin/csv"
-import ProductEditor from "../admin/ProductEditor"
 import SupplierProcurement from "../admin/SupplierProcurement"
 import AccountSettings from "../components/AccountSettings"
 
@@ -354,8 +353,6 @@ export default function AdminDashboard() {
   const [inventoryQuery, setInventoryQuery] = useState("")
 
   const [inventorySeriesFilter, setInventorySeriesFilter] = useState("all")
-  const [productEditorProduct, setProductEditorProduct] =
-    useState<Product | null | undefined>(undefined)
 
   const [query, setQuery] = useState("")
 
@@ -369,7 +366,11 @@ export default function AdminDashboard() {
 
   const [orderPage, setOrderPage] = useState(0)
 
-  const [activeNav, setActiveNav] = useState("Overview")
+  const [searchParams] = useSearchParams()
+  const initialSection = NAV_ITEMS.find(
+    (item) => item.target === searchParams.get("section"),
+  )?.label
+  const [activeNav, setActiveNav] = useState(initialSection ?? "Overview")
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
@@ -551,8 +552,6 @@ export default function AdminDashboard() {
   const salesRequestId = useRef(0)
   const activityRequestId = useRef(0)
   const profilesRequestId = useRef(0)
-  const productEditorRef = useRef<HTMLDivElement>(null)
-
   const refreshOrders = useCallback(async () => {
     const requestId = ordersRequestId.current + 1
     ordersRequestId.current = requestId
@@ -634,14 +633,6 @@ export default function AdminDashboard() {
       .getElementById(target)
       ?.scrollIntoView({ behavior: "instant", block: "start" })
   }, [activeNav])
-
-  useEffect(() => {
-    if (productEditorProduct === undefined) return
-    productEditorRef.current?.scrollIntoView({
-      behavior: "instant",
-      block: "start",
-    })
-  }, [productEditorProduct])
 
   const loadOperationalReporting = useCallback(async () => {
     const requestId = operationalRequestId.current + 1
@@ -2349,7 +2340,7 @@ export default function AdminDashboard() {
                     {(accountRole === "admin" || accountRole === "manager") && (
                       <button
                         type="button"
-                        onClick={() => setProductEditorProduct(null)}
+                        onClick={() => navigate("/admin/products/new")}
                         className="border border-black bg-black px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-white transition-colors hover:bg-black/80"
                       >
                         Add product
@@ -2382,33 +2373,6 @@ export default function AdminDashboard() {
                   ))}
                 </div>
               </div>
-              {productEditorProduct !== undefined && (
-                <div
-                  ref={productEditorRef}
-                  className="scroll-mt-24 border-b border-black/10 p-4 sm:p-6"
-                >
-                  <ProductEditor
-                    product={productEditorProduct}
-                    onClose={() => setProductEditorProduct(undefined)}
-                    onSaved={async () => {
-                      try {
-                        await Promise.all([
-                          hydrateProductCatalog(),
-                          loadOperationalReporting(),
-                        ])
-                        void loadActivityHistory()
-                        setToast("Product catalog updated.")
-                      } catch (error) {
-                        setToast(
-                          error instanceof Error
-                            ? `Product saved, but dashboard refresh failed: ${error.message}`
-                            : "Product saved, but dashboard refresh failed.",
-                        )
-                      }
-                    }}
-                  />
-                </div>
-              )}
               {lowStockVariants.length ? (
                 <div className="divide-y divide-black/10">
                   {lowStockVariants.map(({ product, size, count }) => (
@@ -2559,7 +2523,9 @@ export default function AdminDashboard() {
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        setProductEditorProduct(product)
+                                        navigate(
+                                          `/admin/products/${product.id}/edit`,
+                                        )
                                       }
                                       className="mt-2 border border-black/25 px-2.5 py-1 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white"
                                     >

@@ -47,6 +47,32 @@ export const router = createBrowserRouter([
     loader: requireAdmin,
   },
   {
+    path: "/admin/products/new",
+    handle: {
+      title: "Add product",
+      description: "Add a product to the LOXADA A.C.M. catalog.",
+    },
+    hydrateFallbackElement: routeHydrateFallback,
+    lazy: async () => ({
+      Component: (await import("./pages/AdminProductEditor")).default,
+    }),
+    ErrorBoundary: RouteError,
+    loader: requireAdmin,
+  },
+  {
+    path: "/admin/products/:productId/edit",
+    handle: {
+      title: "Edit product",
+      description: "Edit a product in the LOXADA A.C.M. catalog.",
+    },
+    hydrateFallbackElement: routeHydrateFallback,
+    lazy: async () => ({
+      Component: (await import("./pages/AdminProductEditor")).default,
+    }),
+    ErrorBoundary: RouteError,
+    loader: requireAdmin,
+  },
+  {
     path: "/reset-password",
     handle: {
       title: "Reset password",
