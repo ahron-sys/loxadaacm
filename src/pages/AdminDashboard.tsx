@@ -156,6 +156,29 @@ function sanitizeOrderSearch(value: string) {
   return value.trim().replace(/[^a-zA-Z0-9@._+-]/g, "")
 }
 
+async function getEdgeFunctionErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && "context" in error) {
+    const context = error.context
+    if (context instanceof Response) {
+      try {
+        const body: unknown = await context.clone().json()
+        if (
+          body &&
+          typeof body === "object" &&
+          "error" in body &&
+          typeof body.error === "string"
+        ) {
+          return body.error
+        }
+      } catch {
+        return error.message || fallback
+      }
+    }
+  }
+
+  return error instanceof Error ? error.message : fallback
+}
+
 function RecordPagination({
   page,
   pageSize,
@@ -533,6 +556,7 @@ export default function AdminDashboard() {
     role: "customer" | "manager" | "admin"
     phone: string
     created_at: string
+    account_removal_pending_at: string | null
   }[]>([])
   const [profilesLoading, setProfilesLoading] = useState(true)
   const [profilesPage, setProfilesPage] = useState(0)
@@ -1030,7 +1054,10 @@ export default function AdminDashboard() {
       const client = getSupabaseClient()
       let profilesQuery = client
         .from("profiles")
-        .select("id, full_name, role, phone, created_at", { count: "exact" })
+        .select(
+          "id, full_name, role, phone, created_at, account_removal_pending_at",
+          { count: "exact" },
+        )
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(
@@ -1477,6 +1504,72 @@ export default function AdminDashboard() {
           ? error.message
           : "Unable to update customer contact details.",
       )
+    } finally {
+      setSavingOrderId(null)
+    }
+  }
+
+  const removeCustomerAccount = async (profile: typeof profiles[number]) => {
+    const isPending = Boolean(profile.account_removal_pending_at)
+    const confirmation = isPending
+      ? `Retry permanent removal for ${profile.full_name}? Sign-in is already blocked and related order details may already be redacted.`
+      : `Permanently remove ${profile.full_name}'s customer account? Sign-in and the profile will be deleted. Order totals, items, payment, and fulfillment history will remain, while contact details and free-text notes are redacted. This cannot be undone.`
+    if (!window.confirm(confirmation)) return
+
+    setSavingOrderId(profile.id)
+    setEditingProfileId(null)
+    try {
+      const { data, error } = await getSupabaseClient().functions.invoke(
+        "remove-customer-account",
+        { body: { profile_id: profile.id } },
+      )
+      if (error) {
+        throw new Error(
+          await getEdgeFunctionErrorMessage(
+            error,
+            "Unable to remove the customer account.",
+          ),
+        )
+      }
+
+      if (!data || typeof data !== "object") {
+        throw new Error("The account-removal response was invalid.")
+      }
+      const result = data as {
+        removed?: unknown
+        pending?: unknown
+        message?: unknown
+        redacted_orders?: unknown
+        redacted_returns?: unknown
+      }
+
+      if (result.pending === true) {
+        setToast(
+          typeof result.message === "string"
+            ? result.message
+            : "Removal is pending. Retry to finish deleting the profile.",
+        )
+        void loadProfiles()
+        return
+      }
+
+      if (result.removed !== true) {
+        throw new Error("The account could not be confirmed as removed.")
+      }
+
+      const redactedOrders =
+        typeof result.redacted_orders === "number" ? result.redacted_orders : 0
+      setToast(
+        `Customer account removed. ${redactedOrders.toLocaleString()} order(s) retained with personal details redacted.`,
+      )
+      await loadProfiles()
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Unable to remove the customer account.",
+      )
+      void loadProfiles()
     } finally {
       setSavingOrderId(null)
     }
@@ -2660,10 +2753,13 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <p className="mt-3 font-mono text-[0.65rem] leading-5 text-black/50">
-                Managers and administrators can search accounts and edit
-                customer contact details. Customer accounts cannot be promoted;
-                existing manager and admin roles may be reassigned. Passwords,
-                sign-in access, and account deletion are not managed here.
+                Managers and administrators can search accounts, edit customer
+                contact details, and permanently remove customer accounts.
+                Removal blocks sign-in, deletes the profile, and redacts order
+                contact details and free-text notes while retaining order,
+                payment, and fulfillment history. Incomplete removals remain
+                blocked and can be retried. Manager and admin accounts cannot be
+                removed here.
               </p>
               <form
                 className="mt-5 flex flex-wrap items-end gap-3"
@@ -2720,13 +2816,16 @@ export default function AdminDashboard() {
                 </p>
               ) : (
                 <div className="mt-5 overflow-x-auto">
-                  <table className="w-full min-w-[52rem] text-left">
+                  <table className="w-full min-w-[60rem] text-left">
                     <thead>
                       <tr className="border-b border-black/10 font-mono text-[0.6rem] uppercase text-black/50">
                         <th className="px-3 py-3 font-normal">Name</th>
                         <th className="px-3 py-3 font-normal">Phone</th>
                         <th className="px-3 py-3 font-normal">Role</th>
                         <th className="px-3 py-3 font-normal">Created</th>
+                        <th className="px-3 py-3 font-normal">
+                          Account status
+                        </th>
                         <th className="px-3 py-3 font-normal">Actions</th>
                       </tr>
                     </thead>
@@ -2811,11 +2910,22 @@ export default function AdminDashboard() {
                             {formatDate(profile.created_at)}
                           </td>
                           <td className="px-3 py-3">
+                            {profile.account_removal_pending_at ? (
+                              <span className="font-mono text-[0.6rem] uppercase text-red-700">
+                                Removal pending
+                              </span>
+                            ) : (
+                              <span className="font-mono text-[0.6rem] uppercase text-black/55">
+                                Active
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
                             {(accountRole === "admin" ||
                               accountRole === "manager") &&
                               profile.role === "customer" &&
                               (editingProfileId === profile.id ? (
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
                                     disabled={savingOrderId === profile.id}
@@ -2838,19 +2948,38 @@ export default function AdminDashboard() {
                                   </button>
                                 </div>
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingProfileId(profile.id)
-                                    setProfileContactDraft({
-                                      fullName: profile.full_name,
-                                      phone: profile.phone,
-                                    })
-                                  }}
-                                  className="border border-black/20 px-2 py-1 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white"
-                                >
-                                  Edit contact
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {!profile.account_removal_pending_at && (
+                                    <button
+                                      type="button"
+                                      disabled={savingOrderId === profile.id}
+                                      onClick={() => {
+                                        setEditingProfileId(profile.id)
+                                        setProfileContactDraft({
+                                          fullName: profile.full_name,
+                                          phone: profile.phone,
+                                        })
+                                      }}
+                                      className="border border-black/20 px-2 py-1 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                                    >
+                                      Edit contact
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={savingOrderId === profile.id}
+                                    onClick={() =>
+                                      void removeCustomerAccount(profile)
+                                    }
+                                    className="border border-red-700/50 px-2 py-1 font-mono text-[0.6rem] uppercase text-red-700 hover:bg-red-700 hover:text-white disabled:opacity-50"
+                                  >
+                                    {savingOrderId === profile.id
+                                      ? "Removing…"
+                                      : profile.account_removal_pending_at
+                                        ? "Retry removal"
+                                        : "Remove account"}
+                                  </button>
+                                </div>
                               ))}
                           </td>
                         </tr>
@@ -2858,7 +2987,7 @@ export default function AdminDashboard() {
                       {profiles.length === 0 && !profilesError && (
                         <tr>
                           <td
-                            colSpan={5}
+                            colSpan={6}
                             className="px-3 py-8 text-center font-mono text-xs text-black/55"
                           >
                             No matching profiles.

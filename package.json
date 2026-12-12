@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && vitest run && vite build",
     "db:deploy": "npx supabase db push",
-    "functions:deploy": "npx supabase functions deploy create-payment-session refund-payment stripe-webhook"
+    "functions:deploy": "npx supabase functions deploy create-payment-session refund-payment stripe-webhook remove-customer-account"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
