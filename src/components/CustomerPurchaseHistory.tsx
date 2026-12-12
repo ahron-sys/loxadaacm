@@ -22,6 +22,8 @@ const PAYMENT_LABELS: Record<CustomerPaymentStatus, string> = {
   refunded: "Refunded",
 }
 
+const ORDER_PAGE_SIZE = 25
+
 function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -38,6 +40,8 @@ export default function CustomerPurchaseHistory() {
   const [loading, setLoading] = useState(true)
 
   const [error, setError] = useState("")
+  const [orderPage, setOrderPage] = useState(0)
+  const [orderCount, setOrderCount] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -48,21 +52,45 @@ export default function CustomerPurchaseHistory() {
       setError("")
 
       try {
-        const { data, error: queryError } = await getSupabaseClient()
+        const {
+          data,
+          error: queryError,
+          count,
+        } = await getSupabaseClient()
 
           .from("orders")
 
           .select(
             "id, order_number, status, payment_status, payment_method, payment_reference, currency, subtotal, discount, shipping_cost, total, delivery_method, shipping_address, created_at, order_items(product_name, quantity, selected_size, selected_color, unit_price)",
+            { count: "exact" },
           )
 
           .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            orderPage * ORDER_PAGE_SIZE,
+            (orderPage + 1) * ORDER_PAGE_SIZE - 1,
+          )
 
         if (queryError) throw queryError
+        if (count === null) throw new Error("Unable to count purchase history.")
+
+        const lastPage = Math.max(0, Math.ceil(count / ORDER_PAGE_SIZE) - 1)
+        if (orderPage > lastPage) {
+          if (active) {
+            setOrderCount(count)
+            setOrders([])
+            setOrderPage(lastPage)
+          }
+          return
+        }
 
         const nextOrders = readCustomerOrders(data)
 
-        if (active) setOrders(nextOrders)
+        if (active) {
+          setOrders(nextOrders)
+          setOrderCount(count)
+        }
       } catch (loadError) {
         if (active) {
           setError(
@@ -81,7 +109,7 @@ export default function CustomerPurchaseHistory() {
     return () => {
       active = false
     }
-  }, [])
+  }, [orderPage])
 
   return (
     <section className="space-y-5">
@@ -174,6 +202,38 @@ export default function CustomerPurchaseHistory() {
               </div>
             </article>
           ))}
+          <div className="flex flex-col gap-3 border-t border-site-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="font-mono text-[0.65rem] text-site-muted">
+              Showing {orderPage * ORDER_PAGE_SIZE + 1}–
+              {Math.min((orderPage + 1) * ORDER_PAGE_SIZE, orderCount)} of{" "}
+              {orderCount.toLocaleString()} orders
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={loading || orderPage === 0}
+                onClick={() => setOrderPage((page) => Math.max(0, page - 1))}
+                className="border border-site-border px-3 py-2 font-mono text-[0.65rem] uppercase disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="min-w-20 text-center font-mono text-[0.65rem] text-site-muted">
+                Page {orderPage + 1} of{" "}
+                {Math.ceil(orderCount / ORDER_PAGE_SIZE)}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  loading ||
+                  orderPage + 1 >= Math.ceil(orderCount / ORDER_PAGE_SIZE)
+                }
+                onClick={() => setOrderPage((page) => page + 1)}
+                className="border border-site-border px-3 py-2 font-mono text-[0.65rem] uppercase disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

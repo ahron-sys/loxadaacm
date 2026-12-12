@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react"
 
 import { Link, useNavigate } from "react-router"
 
@@ -43,6 +50,54 @@ const ORDER_STATUSES: OrderStatus[] = [
 ]
 
 const ORDER_PAGE_SIZE = 25
+const ACTIVITY_PAGE_SIZE = 25
+const PROFILE_PAGE_SIZE = 25
+const SALES_PAGE_SIZE = 31
+const INVENTORY_HEALTH_PAGE_SIZE = 500
+
+type ActivityStream = "payments" | "paymentEvents" | "shipments" | "returns" | "inventoryMovements" | "statusHistory" | "auditLog"
+
+type ActivityPages = Record<ActivityStream, number>
+
+async function loadInventoryHealthSummary(
+  client: ReturnType<typeof getSupabaseClient>,
+) {
+  const counts: Record<string, number> = {}
+  let quantityOnHand = 0
+  let totalCount = 0
+
+  for (let offset = 0; ; offset += INVENTORY_HEALTH_PAGE_SIZE) {
+    const { data, count, error } = await client
+      .from("admin_v_inventory_health")
+      .select("product_variant_id, inventory_health, quantity_on_hand", {
+        count: "exact",
+      })
+      .order("product_variant_id")
+      .range(offset, offset + INVENTORY_HEALTH_PAGE_SIZE - 1)
+
+    if (error) throw error
+    if (count === null) {
+      throw new Error("Unable to count live inventory health records.")
+    }
+
+    totalCount = count
+    const rows = data ?? []
+    for (const row of rows) {
+      const key = String(row.inventory_health ?? "unknown")
+      counts[key] = (counts[key] ?? 0) + 1
+      quantityOnHand += Number(row.quantity_on_hand ?? 0)
+    }
+
+    if (offset + rows.length >= totalCount) break
+    if (rows.length === 0) {
+      throw new Error(
+        "Inventory health pagination stopped before all rows loaded.",
+      )
+    }
+  }
+
+  return { counts, quantityOnHand, totalCount }
+}
 
 const NAV_ITEMS = [
   { label: "Overview", target: "overview" },
@@ -78,8 +133,74 @@ function formatDate(value: string) {
   }).format(new Date(value))
 }
 
+function dateOffset(offset: number) {
+  const date = new Date()
+  date.setUTCHours(0, 0, 0, 0)
+  date.setUTCDate(date.getUTCDate() - offset)
+  return date.toISOString().slice(0, 10)
+}
+
+function sanitizeProfileSearch(value: string) {
+  return value
+    .trim()
+    .replace(/[\\%_*]/g, "")
+    .slice(0, 100)
+}
+
 function sanitizeOrderSearch(value: string) {
   return value.trim().replace(/[^a-zA-Z0-9@._+-]/g, "")
+}
+
+function RecordPagination({
+  page,
+  pageSize,
+  totalCount,
+  subject,
+  disabled,
+  onPageChange,
+}: {
+  page: number
+  pageSize: number
+  totalCount: number
+  subject: string
+  disabled: boolean
+  onPageChange: (page: number) => void
+}) {
+  const pageCount = Math.ceil(totalCount / pageSize)
+  const firstRecord = totalCount === 0 ? 0 : page * pageSize + 1
+  const lastRecord = Math.min((page + 1) * pageSize, totalCount)
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-black/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="font-mono text-[0.65rem] text-black/55" aria-live="polite">
+        Showing {firstRecord}–{lastRecord} of {totalCount.toLocaleString()}{" "}
+        {subject}
+      </p>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={disabled || page === 0}
+          onClick={() => onPageChange(page - 1)}
+          className="border border-black/15 px-3 py-2 font-mono text-[0.65rem] uppercase disabled:opacity-40"
+          aria-label={`Previous page of ${subject}`}
+        >
+          Previous
+        </button>
+        <span className="min-w-20 text-center font-mono text-[0.65rem] text-black/55">
+          Page {pageCount === 0 ? 0 : page + 1} of {pageCount}
+        </span>
+        <button
+          type="button"
+          disabled={disabled || page + 1 >= pageCount}
+          onClick={() => onPageChange(page + 1)}
+          className="border border-black/15 px-3 py-2 font-mono text-[0.65rem] uppercase disabled:opacity-40"
+          aria-label={`Next page of ${subject}`}
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function canSetOrderStatus(order: AdminOrder, status: OrderStatus) {
@@ -109,17 +230,25 @@ function ActivityTable<T extends { id: string }>({
   rows,
   columns,
   render,
+  page,
+  totalCount,
+  loading,
+  onPageChange,
 }: {
   title: string
   rows: T[]
   columns: string[]
   render: (row: T) => string[]
+  page: number
+  totalCount: number
+  loading: boolean
+  onPageChange: (page: number) => void
 }) {
   return (
-    <article className="border border-black/10">
+    <article className="border border-black/10" aria-busy={loading}>
       <div className="border-b border-black/10 px-4 py-3">
         <h3 className="font-display text-sm font-bold uppercase">
-          {title} ({rows.length})
+          {title} ({totalCount.toLocaleString()})
         </h3>
       </div>
       <div className="max-h-80 overflow-auto">
@@ -162,6 +291,14 @@ function ActivityTable<T extends { id: string }>({
           </tbody>
         </table>
       </div>
+      <RecordPagination
+        page={page}
+        pageSize={ACTIVITY_PAGE_SIZE}
+        totalCount={totalCount}
+        subject={`${title.toLowerCase()} records`}
+        disabled={loading}
+        onPageChange={onPageChange}
+      />
     </article>
   )
 }
@@ -252,11 +389,23 @@ export default function AdminDashboard() {
     useState<Record<string, number>>({})
   const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
   const [availableInventoryUnits, setAvailableInventoryUnits] = useState(0)
+  const [catalogProductCount, setCatalogProductCount] = useState(0)
   const [operationalSales, setOperationalSales] = useState<{
     sale_date: string
     paid_order_count: number
     paid_revenue: number
   }[]>([])
+  const [salesPage, setSalesPage] = useState(0)
+  const [salesCount, setSalesCount] = useState(0)
+  const [salesLoading, setSalesLoading] = useState(true)
+  const [salesError, setSalesError] = useState("")
+  const [salesStartInput, setSalesStartInput] = useState(() => dateOffset(13))
+  const [salesEndInput, setSalesEndInput] = useState(() => dateOffset(0))
+  const [salesRange, setSalesRange] = useState(() => ({
+    from: dateOffset(13),
+    to: dateOffset(0),
+  }))
+  const [salesRangeError, setSalesRangeError] = useState("")
   const [activityRows, setActivityRows] = useState<{
     payments: {
       id: string
@@ -269,6 +418,7 @@ export default function AdminDashboard() {
     }[]
     paymentEvents: {
       id: string
+      payment_id: string
       provider_event_id: string
       event_type: string
       processed_at: string
@@ -291,6 +441,7 @@ export default function AdminDashboard() {
     }[]
     inventoryMovements: {
       id: string
+      product_variant_id: string
       movement_type: string
       quantity_change: number
       reference_type: string
@@ -310,6 +461,7 @@ export default function AdminDashboard() {
     }[]
     auditLog: {
       id: string
+      actor_id: string | null
       action: string
       entity_type: string
       entity_id: string | null
@@ -325,6 +477,27 @@ export default function AdminDashboard() {
     statusHistory: [],
     auditLog: [],
   })
+  const [activityPages, setActivityPages] = useState<ActivityPages>({
+    payments: 0,
+    paymentEvents: 0,
+    shipments: 0,
+    returns: 0,
+    inventoryMovements: 0,
+    statusHistory: 0,
+    auditLog: 0,
+  })
+  const [activityCounts, setActivityCounts] =
+    useState<Record<ActivityStream, number>>({
+      payments: 0,
+      paymentEvents: 0,
+      shipments: 0,
+      returns: 0,
+      inventoryMovements: 0,
+      statusHistory: 0,
+      auditLog: 0,
+    })
+  const [activityLoading, setActivityLoading] = useState(true)
+  const [activityError, setActivityError] = useState("")
   const [accountRole, setAccountRole] = useState<"admin" | "manager" | null>(
     null,
   )
@@ -337,8 +510,17 @@ export default function AdminDashboard() {
     created_at: string
   }[]>([])
   const [profilesLoading, setProfilesLoading] = useState(true)
+  const [profilesPage, setProfilesPage] = useState(0)
+  const [profilesCount, setProfilesCount] = useState(0)
+  const [profilesError, setProfilesError] = useState("")
+  const [profilesSearch, setProfilesSearch] = useState("")
+  const [appliedProfilesSearch, setAppliedProfilesSearch] = useState("")
 
   const ordersRequestId = useRef(0)
+  const operationalRequestId = useRef(0)
+  const salesRequestId = useRef(0)
+  const activityRequestId = useRef(0)
+  const profilesRequestId = useRef(0)
 
   const refreshOrders = useCallback(async () => {
     const requestId = ordersRequestId.current + 1
@@ -384,10 +566,18 @@ export default function AdminDashboard() {
       const { data, error, count } = await pageQuery
 
       if (error) throw error
+      if (count === null) throw new Error("Unable to count matching orders.")
 
       if (requestId !== ordersRequestId.current) return
+      const lastPage = Math.max(0, Math.ceil(count / ORDER_PAGE_SIZE) - 1)
+      if (orderPage > lastPage) {
+        setOrders([])
+        setMatchingOrderCount(count)
+        setOrderPage(lastPage)
+        return
+      }
       setOrders(readAdminOrders(data))
-      setMatchingOrderCount(count ?? 0)
+      setMatchingOrderCount(count)
     } catch (error) {
       if (requestId !== ordersRequestId.current) return
       setOrdersError(
@@ -402,7 +592,7 @@ export default function AdminDashboard() {
   }, [dateFrom, dateTo, orderPage, paymentFilter, query, statusFilter])
 
   useEffect(() => {
-    void refreshOrders()
+    void refreshDashboardData()
   }, [refreshOrders])
 
   useEffect(() => {
@@ -418,97 +608,30 @@ export default function AdminDashboard() {
   }, [activeNav])
 
   const loadOperationalReporting = useCallback(async () => {
+    const requestId = operationalRequestId.current + 1
+    operationalRequestId.current = requestId
     setOperationalLoading(true)
     setOperationalError("")
     try {
       const client = getSupabaseClient()
-      const [
-        summaryRes,
-        healthRes,
-        salesRes,
-        profilesRes,
-        userRes,
-        paymentsRes,
-        paymentEventsRes,
-        shipmentsRes,
-        returnsRes,
-        inventoryMovementsRes,
-        statusHistoryRes,
-        auditLogRes,
-      ] = await Promise.all([
-        client.from("admin_v_operational_summary").select("*").maybeSingle(),
-        client
-          .from("admin_v_inventory_health")
-          .select("inventory_health, quantity_on_hand"),
-        client
-          .from("admin_v_sales_daily")
-          .select("sale_date, paid_order_count, paid_revenue")
-          .gte(
-            "sale_date",
-            new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10),
-          )
-          .order("sale_date", { ascending: true }),
-        client
-          .from("profiles")
-          .select("id, full_name, role, phone, created_at")
-          .order("created_at", { ascending: false })
-          .range(0, 99),
-        client.auth.getUser(),
-        client
-          .from("payments")
-          .select(
-            "id, order_id, provider, status, amount, currency, created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(100),
-        client
-          .from("payment_events")
-          .select("id, provider_event_id, event_type, processed_at")
-          .order("processed_at", { ascending: false })
-          .limit(100),
-        client
-          .from("shipments")
-          .select("id, order_id, carrier, tracking_number, status, shipped_at")
-          .order("created_at", { ascending: false })
-          .limit(100),
-        client
-          .from("returns")
-          .select("id, order_id, reason, status, restock, created_at")
-          .order("created_at", { ascending: false })
-          .limit(100),
-        client
-          .from("inventory_movements")
-          .select(
-            "id, movement_type, quantity_change, reference_type, reference_id, reason, created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(100),
-        client
-          .from("order_status_history")
-          .select(
-            "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(100),
-        client
-          .from("admin_audit_log")
-          .select("id, action, entity_type, entity_id, details, created_at")
-          .order("created_at", { ascending: false })
-          .limit(100),
-      ])
+      const [summaryRes, healthSummary, userRes, productCountRes] =
+        await Promise.all([
+          client.from("admin_v_operational_summary").select("*").maybeSingle(),
+          loadInventoryHealthSummary(client),
+          client.auth.getUser(),
+          client
+            .from("products")
+            .select("id", { count: "exact", head: true })
+            .eq("is_active", true),
+        ])
 
+      if (requestId !== operationalRequestId.current) return
       if (summaryRes.error) throw summaryRes.error
-      if (healthRes.error) throw healthRes.error
-      if (salesRes.error) throw salesRes.error
-      if (profilesRes.error) throw profilesRes.error
       if (userRes.error) throw userRes.error
-      if (paymentsRes.error) throw paymentsRes.error
-      if (paymentEventsRes.error) throw paymentEventsRes.error
-      if (shipmentsRes.error) throw shipmentsRes.error
-      if (returnsRes.error) throw returnsRes.error
-      if (inventoryMovementsRes.error) throw inventoryMovementsRes.error
-      if (statusHistoryRes.error) throw statusHistoryRes.error
-      if (auditLogRes.error) throw auditLogRes.error
+      if (productCountRes.error) throw productCountRes.error
+      if (productCountRes.count === null) {
+        throw new Error("Unable to count active catalog products.")
+      }
 
       const currentUser = userRes.data.user
       const currentProfileRes = currentUser
@@ -519,33 +642,14 @@ export default function AdminDashboard() {
             .maybeSingle()
         : null
       if (currentProfileRes?.error) throw currentProfileRes.error
+      if (requestId !== operationalRequestId.current) return
 
       if (summaryRes.data) setOperationalSummary(summaryRes.data)
 
-      const counts: Record<string, number> = {}
-      for (const row of healthRes.data ?? []) {
-        const key = String(row.inventory_health ?? "unknown")
-        counts[key] = (counts[key] ?? 0) + 1
-      }
-      setOperationalHealthCounts(counts)
-      setOperationalInventoryRows(healthRes.data?.length ?? 0)
-      setAvailableInventoryUnits(
-        (healthRes.data ?? []).reduce(
-          (total, row) => total + Number(row.quantity_on_hand ?? 0),
-          0,
-        ),
-      )
-      setOperationalSales(salesRes.data ?? [])
-      setProfiles(profilesRes.data ?? [])
-      setActivityRows({
-        payments: paymentsRes.data ?? [],
-        paymentEvents: paymentEventsRes.data ?? [],
-        shipments: shipmentsRes.data ?? [],
-        returns: returnsRes.data ?? [],
-        inventoryMovements: inventoryMovementsRes.data ?? [],
-        statusHistory: statusHistoryRes.data ?? [],
-        auditLog: auditLogRes.data ?? [],
-      })
+      setOperationalHealthCounts(healthSummary.counts)
+      setOperationalInventoryRows(healthSummary.totalCount)
+      setAvailableInventoryUnits(healthSummary.quantityOnHand)
+      setCatalogProductCount(productCountRes.count)
 
       setCurrentUserId(currentUser?.id ?? null)
       const currentRole = currentProfileRes?.data?.role
@@ -555,20 +659,353 @@ export default function AdminDashboard() {
           : null,
       )
     } catch (error) {
+      if (requestId !== operationalRequestId.current) return
       setOperationalError(
         error instanceof Error
           ? error.message
           : "Unable to load operational reporting.",
       )
     } finally {
-      setOperationalLoading(false)
-      setProfilesLoading(false)
+      if (requestId === operationalRequestId.current)
+        setOperationalLoading(false)
     }
   }, [])
+
+  const loadSalesHistory = useCallback(async () => {
+    const requestId = salesRequestId.current + 1
+    salesRequestId.current = requestId
+    setSalesLoading(true)
+    setSalesError("")
+    try {
+      const client = getSupabaseClient()
+      let salesQuery = client
+        .from("admin_v_sales_daily")
+        .select("sale_date, paid_order_count, paid_revenue", {
+          count: "exact",
+        })
+        .order("sale_date", { ascending: false })
+        .range(
+          salesPage * SALES_PAGE_SIZE,
+          (salesPage + 1) * SALES_PAGE_SIZE - 1,
+        )
+      if (salesRange.from)
+        salesQuery = salesQuery.gte("sale_date", salesRange.from)
+      if (salesRange.to) salesQuery = salesQuery.lte("sale_date", salesRange.to)
+
+      const { data, error, count } = await salesQuery
+      if (error) throw error
+      if (requestId !== salesRequestId.current) return
+      if (count === null) {
+        throw new Error("Unable to count daily sales records.")
+      }
+
+      setSalesCount(count)
+      const lastPage = Math.max(0, Math.ceil(count / SALES_PAGE_SIZE) - 1)
+      if (salesPage > lastPage) {
+        setSalesPage(lastPage)
+        return
+      }
+      setOperationalSales(data ?? [])
+    } catch (error) {
+      if (requestId !== salesRequestId.current) return
+      setOperationalSales([])
+      setSalesCount(0)
+      setSalesError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load sales history.",
+      )
+    } finally {
+      if (requestId === salesRequestId.current) setSalesLoading(false)
+    }
+  }, [salesPage, salesRange])
+
+  const loadActivityHistory = useCallback(async () => {
+    const requestId = activityRequestId.current + 1
+    activityRequestId.current = requestId
+    setActivityLoading(true)
+    setActivityError("")
+    try {
+      const client = getSupabaseClient()
+      const [
+        paymentsRes,
+        paymentEventsRes,
+        shipmentsRes,
+        returnsRes,
+        inventoryMovementsRes,
+        statusHistoryRes,
+        auditLogRes,
+      ] = await Promise.all([
+        client
+          .from("payments")
+          .select(
+            "id, order_id, provider, status, amount, currency, created_at",
+            { count: "exact" },
+          )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.payments * ACTIVITY_PAGE_SIZE,
+            (activityPages.payments + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+        client
+          .from("payment_events")
+          .select(
+            "id, payment_id, provider_event_id, event_type, processed_at",
+            { count: "exact" },
+          )
+          .order("processed_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.paymentEvents * ACTIVITY_PAGE_SIZE,
+            (activityPages.paymentEvents + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+        client
+          .from("shipments")
+          .select(
+            "id, order_id, carrier, tracking_number, status, shipped_at",
+            { count: "exact" },
+          )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.shipments * ACTIVITY_PAGE_SIZE,
+            (activityPages.shipments + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+        client
+          .from("returns")
+          .select("id, order_id, reason, status, restock, created_at", {
+            count: "exact",
+          })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.returns * ACTIVITY_PAGE_SIZE,
+            (activityPages.returns + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+        client
+          .from("inventory_movements")
+          .select(
+            "id, product_variant_id, movement_type, quantity_change, reference_type, reference_id, reason, created_at",
+            { count: "exact" },
+          )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.inventoryMovements * ACTIVITY_PAGE_SIZE,
+            (activityPages.inventoryMovements + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+        client
+          .from("order_status_history")
+          .select(
+            "id, order_id, from_status, to_status, from_payment_status, to_payment_status, reason, created_at",
+            { count: "exact" },
+          )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.statusHistory * ACTIVITY_PAGE_SIZE,
+            (activityPages.statusHistory + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+        client
+          .from("admin_audit_log")
+          .select(
+            "id, actor_id, action, entity_type, entity_id, details, created_at",
+            { count: "exact" },
+          )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(
+            activityPages.auditLog * ACTIVITY_PAGE_SIZE,
+            (activityPages.auditLog + 1) * ACTIVITY_PAGE_SIZE - 1,
+          ),
+      ])
+
+      if (requestId !== activityRequestId.current) return
+      if (paymentsRes.error) throw paymentsRes.error
+      if (paymentEventsRes.error) throw paymentEventsRes.error
+      if (shipmentsRes.error) throw shipmentsRes.error
+      if (returnsRes.error) throw returnsRes.error
+      if (inventoryMovementsRes.error) throw inventoryMovementsRes.error
+      if (statusHistoryRes.error) throw statusHistoryRes.error
+      if (auditLogRes.error) throw auditLogRes.error
+      if (
+        paymentsRes.count === null ||
+        paymentEventsRes.count === null ||
+        shipmentsRes.count === null ||
+        returnsRes.count === null ||
+        inventoryMovementsRes.count === null ||
+        statusHistoryRes.count === null ||
+        auditLogRes.count === null
+      ) {
+        throw new Error("Unable to count all operational history records.")
+      }
+
+      const counts: Record<ActivityStream, number> = {
+        payments: paymentsRes.count,
+        paymentEvents: paymentEventsRes.count,
+        shipments: shipmentsRes.count,
+        returns: returnsRes.count,
+        inventoryMovements: inventoryMovementsRes.count,
+        statusHistory: statusHistoryRes.count,
+        auditLog: auditLogRes.count,
+      }
+      setActivityCounts(counts)
+      const lastPages: ActivityPages = {
+        payments: Math.max(
+          0,
+          Math.ceil(counts.payments / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+        paymentEvents: Math.max(
+          0,
+          Math.ceil(counts.paymentEvents / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+        shipments: Math.max(
+          0,
+          Math.ceil(counts.shipments / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+        returns: Math.max(
+          0,
+          Math.ceil(counts.returns / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+        inventoryMovements: Math.max(
+          0,
+          Math.ceil(counts.inventoryMovements / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+        statusHistory: Math.max(
+          0,
+          Math.ceil(counts.statusHistory / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+        auditLog: Math.max(
+          0,
+          Math.ceil(counts.auditLog / ACTIVITY_PAGE_SIZE) - 1,
+        ),
+      }
+      if (
+        activityPages.payments > lastPages.payments ||
+        activityPages.paymentEvents > lastPages.paymentEvents ||
+        activityPages.shipments > lastPages.shipments ||
+        activityPages.returns > lastPages.returns ||
+        activityPages.inventoryMovements > lastPages.inventoryMovements ||
+        activityPages.statusHistory > lastPages.statusHistory ||
+        activityPages.auditLog > lastPages.auditLog
+      ) {
+        setActivityPages((current) => ({
+          payments: Math.min(current.payments, lastPages.payments),
+          paymentEvents: Math.min(
+            current.paymentEvents,
+            lastPages.paymentEvents,
+          ),
+          shipments: Math.min(current.shipments, lastPages.shipments),
+          returns: Math.min(current.returns, lastPages.returns),
+          inventoryMovements: Math.min(
+            current.inventoryMovements,
+            lastPages.inventoryMovements,
+          ),
+          statusHistory: Math.min(
+            current.statusHistory,
+            lastPages.statusHistory,
+          ),
+          auditLog: Math.min(current.auditLog, lastPages.auditLog),
+        }))
+        return
+      }
+      setActivityRows({
+        payments: paymentsRes.data ?? [],
+        paymentEvents: paymentEventsRes.data ?? [],
+        shipments: shipmentsRes.data ?? [],
+        returns: returnsRes.data ?? [],
+        inventoryMovements: inventoryMovementsRes.data ?? [],
+        statusHistory: statusHistoryRes.data ?? [],
+        auditLog: auditLogRes.data ?? [],
+      })
+    } catch (error) {
+      if (requestId !== activityRequestId.current) return
+      setActivityError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load operational history.",
+      )
+    } finally {
+      if (requestId === activityRequestId.current) setActivityLoading(false)
+    }
+  }, [activityPages])
+
+  const loadProfiles = useCallback(async () => {
+    const requestId = profilesRequestId.current + 1
+    profilesRequestId.current = requestId
+    setProfilesLoading(true)
+    setProfilesError("")
+    try {
+      const client = getSupabaseClient()
+      let profilesQuery = client
+        .from("profiles")
+        .select("id, full_name, role, phone, created_at", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(
+          profilesPage * PROFILE_PAGE_SIZE,
+          (profilesPage + 1) * PROFILE_PAGE_SIZE - 1,
+        )
+      const profileSearch = sanitizeProfileSearch(appliedProfilesSearch)
+      if (profileSearch) {
+        profilesQuery = profilesQuery.ilike("full_name", `%${profileSearch}%`)
+      }
+
+      const { data, error, count } = await profilesQuery
+      if (error) throw error
+      if (count === null) throw new Error("Unable to count matching profiles.")
+      if (requestId !== profilesRequestId.current) return
+
+      setProfilesCount(count)
+      const lastPage = Math.max(0, Math.ceil(count / PROFILE_PAGE_SIZE) - 1)
+      if (profilesPage > lastPage) {
+        setProfiles([])
+        setProfilesPage(lastPage)
+        return
+      }
+      setProfiles(data ?? [])
+    } catch (error) {
+      if (requestId !== profilesRequestId.current) return
+      setProfilesError(
+        error instanceof Error ? error.message : "Unable to load accounts.",
+      )
+    } finally {
+      if (requestId === profilesRequestId.current) setProfilesLoading(false)
+    }
+  }, [appliedProfilesSearch, profilesPage])
 
   useEffect(() => {
     void loadOperationalReporting()
   }, [loadOperationalReporting])
+
+  useEffect(() => {
+    void loadSalesHistory()
+  }, [loadSalesHistory])
+
+  useEffect(() => {
+    void loadActivityHistory()
+  }, [loadActivityHistory])
+
+  useEffect(() => {
+    void loadProfiles()
+  }, [loadProfiles])
+
+  const refreshDashboardData = useCallback(async () => {
+    await Promise.all([
+      refreshOrders(),
+      loadOperationalReporting(),
+      loadSalesHistory(),
+      loadActivityHistory(),
+      loadProfiles(),
+    ])
+  }, [
+    loadActivityHistory,
+    loadOperationalReporting,
+    loadProfiles,
+    loadSalesHistory,
+    refreshOrders,
+  ])
 
   useEffect(() => {
     if (!toast) return
@@ -629,31 +1066,55 @@ export default function AdminDashboard() {
 
   const pageCount = Math.max(1, Math.ceil(matchingOrderCount / ORDER_PAGE_SIZE))
 
+  const salesByDate = useMemo(
+    () =>
+      new Map(
+        operationalSales.map((row) => [
+          row.sale_date,
+          {
+            paidOrders: Number(row.paid_order_count ?? 0),
+            paidRevenue: Number(row.paid_revenue ?? 0),
+          },
+        ]),
+      ),
+    [operationalSales],
+  )
+  const salesPageCount = Math.ceil(salesCount / SALES_PAGE_SIZE)
+
   const recentDailySales = useMemo(() => {
-    const days = Array.from({ length: 14 }, (_, index) => {
-      const date = new Date()
+    const pageRows = [...operationalSales].sort((left, right) =>
+      left.sale_date.localeCompare(right.sale_date),
+    )
+    const firstRowDate = pageRows[0]?.sale_date
+    const lastRowDate = pageRows[pageRows.length - 1]?.sale_date
+    const oldestPage = salesPage === salesPageCount - 1
+    const newestPage = salesPage === 0
+    const firstDate =
+      oldestPage && salesRange.from ? salesRange.from : firstRowDate
+    const lastDate = newestPage && salesRange.to ? salesRange.to : lastRowDate
+    if (!firstDate || !lastDate || firstDate > lastDate) return []
 
-      date.setUTCHours(0, 0, 0, 0)
+    const days: {
+      date: string
+      paidOrders: number
+      paidRevenue: number
+    }[] = []
+    const date = new Date(`${firstDate}T00:00:00.000Z`)
+    const end = new Date(`${lastDate}T00:00:00.000Z`)
 
-      date.setUTCDate(date.getUTCDate() - (13 - index))
-
-      return {
-        date: date.toISOString().slice(0, 10),
-
-        paidOrders: 0,
-      }
-    })
-
-    const byDate = new Map(days.map((day) => [day.date, day]))
-
-    for (const row of operationalSales) {
-      const day = byDate.get(row.sale_date)
-      if (!day) continue
-      day.paidOrders = Number(row.paid_order_count ?? 0)
+    while (date <= end) {
+      const dateKey = date.toISOString().slice(0, 10)
+      const sales = salesByDate.get(dateKey)
+      days.push({
+        date: dateKey,
+        paidOrders: sales?.paidOrders ?? 0,
+        paidRevenue: sales?.paidRevenue ?? 0,
+      })
+      date.setUTCDate(date.getUTCDate() + 1)
     }
 
     return days
-  }, [operationalSales])
+  }, [salesByDate, operationalSales, salesPage, salesPageCount, salesRange])
 
   const maxDailyOrders = Math.max(
     1,
@@ -664,6 +1125,26 @@ export default function AdminDashboard() {
     setActiveNav(label)
 
     setMobileNavOpen(false)
+  }
+  const changeActivityPage = (stream: ActivityStream, page: number) => {
+    setActivityPages((current) => ({ ...current, [stream]: page }))
+  }
+  const applySalesRange = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (salesStartInput && salesEndInput && salesStartInput > salesEndInput) {
+      setSalesRangeError("Start date must be on or before the end date.")
+      return
+    }
+    setSalesRangeError("")
+    setSalesPage(0)
+    setSalesRange({ from: salesStartInput, to: salesEndInput })
+  }
+  const showAllSalesHistory = () => {
+    setSalesStartInput("")
+    setSalesEndInput("")
+    setSalesRangeError("")
+    setSalesPage(0)
+    setSalesRange({ from: "", to: "" })
   }
 
   const handleSignOut = async () => {
@@ -722,6 +1203,7 @@ export default function AdminDashboard() {
         { body: { order_id: order.id } },
       )
       if (error) throw error
+      void refreshDashboardData()
       setToast(`${order.orderNumber} refund submitted to the payment provider.`)
     } catch (error) {
       setToast(
@@ -749,7 +1231,7 @@ export default function AdminDashboard() {
       if (error) throw error
       setShipmentCarrier("")
       setShipmentTracking("")
-      void refreshOrders()
+      void refreshDashboardData()
       setToast("Shipment recorded.")
     } catch (error) {
       setToast(
@@ -786,7 +1268,7 @@ export default function AdminDashboard() {
       setReturnItemId("")
       setReturnQuantity("1")
       setReturnReason("")
-      void refreshOrders()
+      void refreshDashboardData()
       setToast("Return recorded.")
     } catch (error) {
       setToast(
@@ -813,6 +1295,7 @@ export default function AdminDashboard() {
           profile.id === profileId ? { ...profile, role } : profile,
         ),
       )
+      void refreshDashboardData()
       setToast("User role updated.")
     } catch (error) {
       setToast(
@@ -847,7 +1330,7 @@ export default function AdminDashboard() {
           item.id === order.id ? { ...item, status } : item,
         ),
       )
-      void refreshOrders()
+      void refreshDashboardData()
 
       setToast(`${order.orderNumber} updated.`)
     } catch (error) {
@@ -862,7 +1345,7 @@ export default function AdminDashboard() {
   const refreshInventory = async () => {
     setRefreshingInventory(true)
     try {
-      await hydrateProductCatalog()
+      await Promise.all([hydrateProductCatalog(), loadOperationalReporting()])
       setToast("Catalog inventory refreshed.")
     } catch (error) {
       setToast(
@@ -906,6 +1389,8 @@ export default function AdminDashboard() {
         p_reason: stockAdjustmentReason,
       })
       if (error) throw error
+      await Promise.all([hydrateProductCatalog(), loadOperationalReporting()])
+      void loadActivityHistory()
 
       product.stock[size] = stock
       setStockDrafts((current) => ({ ...current, [stockKey]: `${stock}` }))
@@ -1091,11 +1576,23 @@ export default function AdminDashboard() {
               ))}
             </select>
             <button
-              onClick={() => void refreshOrders()}
-              disabled={refreshing}
+              onClick={() => void refreshDashboardData()}
+              disabled={
+                refreshing ||
+                operationalLoading ||
+                salesLoading ||
+                activityLoading ||
+                profilesLoading
+              }
               className="border border-black/20 px-4 py-2.5 font-mono text-xs uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-50"
             >
-              {refreshing ? "Refreshing…" : "Refresh"}
+              {refreshing ||
+              operationalLoading ||
+              salesLoading ||
+              activityLoading ||
+              profilesLoading
+                ? "Refreshing…"
+                : "Refresh all data"}
             </button>
             <Link
               to="/"
@@ -1157,7 +1654,7 @@ export default function AdminDashboard() {
                 },
                 {
                   label: "Catalog products",
-                  value: PRODUCTS.length.toLocaleString(),
+                  value: catalogProductCount.toLocaleString(),
                 },
               ].map((metric) => (
                 <article
@@ -1900,15 +2397,74 @@ export default function AdminDashboard() {
                     Accounts
                   </h2>
                 </div>
-                <p className="font-mono text-[0.65rem] text-black/50">
-                  Showing the latest 100 profiles
-                </p>
+                <div className="flex items-center gap-3">
+                  <p className="font-mono text-[0.65rem] text-black/50">
+                    {profilesCount.toLocaleString()} matching profiles
+                  </p>
+                  <button
+                    type="button"
+                    disabled={profilesLoading}
+                    onClick={() => void loadProfiles()}
+                    className="border border-black/20 px-3 py-2 font-mono text-[0.6rem] uppercase hover:bg-black hover:text-white disabled:opacity-50"
+                  >
+                    {profilesLoading ? "Loading…" : "Refresh"}
+                  </button>
+                </div>
               </div>
               <p className="mt-3 font-mono text-[0.65rem] leading-5 text-black/50">
                 {accountRole === "admin"
                   ? "Role changes are recorded. Your own role cannot be changed here."
                   : "Only administrators can change roles. Role changes are recorded."}
               </p>
+              <form
+                className="mt-5 flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  setProfilesPage(0)
+                  setAppliedProfilesSearch(profilesSearch)
+                }}
+              >
+                <label className="flex-1 space-y-2 sm:max-w-sm">
+                  <span className="block font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
+                    Search account names
+                  </span>
+                  <input
+                    type="search"
+                    value={profilesSearch}
+                    onChange={(event) => setProfilesSearch(event.target.value)}
+                    maxLength={100}
+                    placeholder="Enter a name"
+                    className="w-full border border-black/20 bg-transparent px-3 py-2.5 font-mono text-xs outline-none focus:border-black"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="border border-black/20 px-4 py-2.5 font-mono text-xs uppercase hover:bg-black hover:text-white"
+                >
+                  Search
+                </button>
+                {appliedProfilesSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfilesSearch("")
+                      setProfilesPage(0)
+                      setAppliedProfilesSearch("")
+                    }}
+                    className="px-3 py-2.5 font-mono text-xs uppercase text-black/55 underline underline-offset-4 hover:text-black"
+                  >
+                    Clear search
+                  </button>
+                )}
+              </form>
+              {profilesError && (
+                <p
+                  role="alert"
+                  className="mt-4 border-l-2 border-red-700 px-4 py-3 font-mono text-xs text-red-800"
+                >
+                  {profilesError}
+                </p>
+              )}
               {profilesLoading ? (
                 <p className="mt-5 font-mono text-xs text-black/55">
                   Loading accounts…
@@ -1972,10 +2528,28 @@ export default function AdminDashboard() {
                           </td>
                         </tr>
                       ))}
+                      {profiles.length === 0 && !profilesError && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            className="px-3 py-8 text-center font-mono text-xs text-black/55"
+                          >
+                            No matching profiles.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
               )}
+              <RecordPagination
+                page={profilesPage}
+                pageSize={PROFILE_PAGE_SIZE}
+                totalCount={profilesCount}
+                subject="profiles"
+                disabled={profilesLoading}
+                onPageChange={setProfilesPage}
+              />
             </section>
           </div>
 
@@ -1986,39 +2560,151 @@ export default function AdminDashboard() {
             } scroll-mt-24 border border-black/15 bg-white/45 p-5 sm:p-6`}
           >
             <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-              Recorded paid orders only · last 14 days
+              Database-backed sales history · 31 recorded dates per page
             </p>
             <h2 className="mt-1 font-display text-2xl font-black uppercase">
               Paid orders by day
             </h2>
-            <div
-              className="mt-6 grid h-48 items-end gap-1 border-b border-black/20 sm:gap-2"
-              style={{ gridTemplateColumns: "repeat(14, minmax(0, 1fr))" }}
-              role="img"
-              aria-label="Daily count of paid orders over the last 14 days"
+            <form
+              className="mt-5 flex flex-wrap items-end gap-3"
+              onSubmit={applySalesRange}
             >
-              {recentDailySales.map((day) => (
-                <div
-                  key={day.date}
-                  className="group relative flex h-full items-end"
-                  title={`${day.date}: ${day.paidOrders} paid orders`}
-                >
-                  <div
-                    className="w-full bg-black/25 transition-colors group-hover:bg-black"
-                    style={{
-                      height: `${
-                        day.paidOrders
-                          ? Math.max(4, (day.paidOrders / maxDailyOrders) * 100)
-                          : 1
-                      }%`,
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="mt-3 font-mono text-xs text-black/55">
-              Based on live paid orders across the most recent 14 days.
+              <label className="space-y-2">
+                <span className="block font-mono text-[0.6rem] uppercase text-black/50">
+                  From
+                </span>
+                <input
+                  type="date"
+                  value={salesStartInput}
+                  onChange={(event) => setSalesStartInput(event.target.value)}
+                  className="border border-black/20 bg-transparent px-3 py-2.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-2">
+                <span className="block font-mono text-[0.6rem] uppercase text-black/50">
+                  To
+                </span>
+                <input
+                  type="date"
+                  value={salesEndInput}
+                  onChange={(event) => setSalesEndInput(event.target.value)}
+                  className="border border-black/20 bg-transparent px-3 py-2.5 font-mono text-xs"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={salesLoading}
+                className="border border-black/20 px-4 py-2.5 font-mono text-xs uppercase hover:bg-black hover:text-white disabled:opacity-50"
+              >
+                Apply range
+              </button>
+              <button
+                type="button"
+                disabled={salesLoading}
+                onClick={showAllSalesHistory}
+                className="px-3 py-2.5 font-mono text-xs uppercase text-black/55 underline underline-offset-4 hover:text-black disabled:opacity-50"
+              >
+                All history
+              </button>
+            </form>
+            {salesRangeError && (
+              <p role="alert" className="mt-3 font-mono text-xs text-red-800">
+                {salesRangeError}
+              </p>
+            )}
+            {salesError && (
+              <p role="alert" className="mt-3 font-mono text-xs text-red-800">
+                {salesError}
+              </p>
+            )}
+            <p className="mt-4 font-mono text-xs text-black/55">
+              Showing {recentDailySales[0]?.date ?? "no recorded date"} through{" "}
+              {recentDailySales[recentDailySales.length - 1]?.date ??
+                "no recorded date"}
+              . {salesCount.toLocaleString()} dates with order records match
+              this range; dates without orders are omitted. Paid revenue is
+              shown in PHP.
             </p>
+            {salesLoading ? (
+              <p className="mt-5 border border-black/10 px-4 py-6 font-mono text-xs text-black/55">
+                Loading sales history…
+              </p>
+            ) : recentDailySales.length > 0 ? (
+              <>
+                <div className="mt-4 overflow-x-auto">
+                  <div
+                    className="grid h-48 items-end gap-1 border-b border-black/20 sm:gap-2"
+                    style={{
+                      gridTemplateColumns: `repeat(${recentDailySales.length}, minmax(1.5rem, 1fr))`,
+                      minWidth: `${recentDailySales.length * 24}px`,
+                    }}
+                    role="img"
+                    aria-label={`Daily count of paid orders from ${recentDailySales[0].date} through ${recentDailySales[recentDailySales.length - 1].date}`}
+                  >
+                    {recentDailySales.map((day) => (
+                      <div
+                        key={day.date}
+                        className="group relative flex h-full items-end"
+                        title={`${day.date}: ${day.paidOrders} paid orders`}
+                      >
+                        <div
+                          className="w-full bg-black/25 transition-colors group-hover:bg-black"
+                          style={{
+                            height: `${
+                              day.paidOrders
+                                ? Math.max(
+                                    4,
+                                    (day.paidOrders / maxDailyOrders) * 100,
+                                  )
+                                : 1
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-5 max-h-80 overflow-auto border border-black/10">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="sticky top-0 bg-[#f2f1ed]">
+                      <tr className="border-b border-black/10 text-[0.6rem] uppercase text-black/50">
+                        <th className="px-3 py-2 font-normal">Date</th>
+                        <th className="px-3 py-2 font-normal">Paid orders</th>
+                        <th className="px-3 py-2 font-normal">Paid revenue</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recentDailySales.map((day) => (
+                        <tr
+                          key={day.date}
+                          className="border-b border-black/10 last:border-0"
+                        >
+                          <td className="px-3 py-2">{day.date}</td>
+                          <td className="px-3 py-2">
+                            {day.paidOrders.toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2">
+                            {formatCurrency(day.paidRevenue, "PHP")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <p className="mt-5 border border-black/10 px-4 py-6 font-mono text-xs text-black/55">
+                No orders were recorded in this date range.
+              </p>
+            )}
+            <RecordPagination
+              page={salesPage}
+              pageSize={SALES_PAGE_SIZE}
+              totalCount={salesCount}
+              subject="daily sales records"
+              disabled={salesLoading}
+              onPageChange={setSalesPage}
+            />
           </section>
 
           <section
@@ -2045,7 +2731,6 @@ export default function AdminDashboard() {
                 {operationalLoading ? "Loading…" : "Refresh operations"}
               </button>
             </div>
-
             {operationalError && (
               <p
                 role="alert"
@@ -2142,24 +2827,58 @@ export default function AdminDashboard() {
             } scroll-mt-24 space-y-6 border border-black/15 bg-white/45 p-5 sm:p-6`}
           >
             <div>
-              <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-                Operational records · latest 100 per stream
-              </p>
-              <h2 className="mt-1 font-display text-2xl font-black uppercase">
-                Activity &amp; Audit
-              </h2>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-black/55">
-                Payment, fulfillment, inventory, lifecycle, and administrative
-                records are shown directly from the production database.
-              </p>
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                <div>
+                  <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
+                    Full available history · 25 records per page
+                  </p>
+                  <h2 className="mt-1 font-display text-2xl font-black uppercase">
+                    Activity &amp; Audit
+                  </h2>
+                  <p className="mt-2 max-w-3xl text-sm leading-6 text-black/55">
+                    Payment, fulfillment, inventory, lifecycle, and
+                    administrative records are paginated directly from the
+                    production database. Results follow your account’s database
+                    permissions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={activityLoading}
+                  onClick={() => void loadActivityHistory()}
+                  className="self-start border border-black/20 px-4 py-2 font-mono text-xs uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-50"
+                >
+                  {activityLoading ? "Loading…" : "Refresh history"}
+                </button>
+              </div>
             </div>
+
+            {activityError && (
+              <p
+                role="alert"
+                className="border-l-2 border-red-700 px-4 py-3 font-mono text-xs text-red-800"
+              >
+                {activityError}
+              </p>
+            )}
 
             <div className="grid gap-6 xl:grid-cols-2">
               <ActivityTable
                 title="Payments"
                 rows={activityRows.payments}
-                columns={["Provider", "Status", "Amount", "Created"]}
+                columns={[
+                  "Order ID",
+                  "Provider",
+                  "Status",
+                  "Amount",
+                  "Created",
+                ]}
+                page={activityPages.payments}
+                totalCount={activityCounts.payments}
+                loading={activityLoading}
+                onPageChange={(page) => changeActivityPage("payments", page)}
                 render={(row) => [
+                  row.order_id,
                   row.provider,
                   row.status,
                   formatCurrency(Number(row.amount), row.currency),
@@ -2169,8 +2888,15 @@ export default function AdminDashboard() {
               <ActivityTable
                 title="Payment events"
                 rows={activityRows.paymentEvents}
-                columns={["Event", "Provider event", "Processed"]}
+                columns={["Payment ID", "Event", "Provider event", "Processed"]}
+                page={activityPages.paymentEvents}
+                totalCount={activityCounts.paymentEvents}
+                loading={activityLoading}
+                onPageChange={(page) =>
+                  changeActivityPage("paymentEvents", page)
+                }
                 render={(row) => [
+                  row.payment_id,
                   row.event_type,
                   row.provider_event_id,
                   formatDate(row.processed_at),
@@ -2179,8 +2905,19 @@ export default function AdminDashboard() {
               <ActivityTable
                 title="Shipments"
                 rows={activityRows.shipments}
-                columns={["Carrier", "Tracking", "Status", "Shipped"]}
+                columns={[
+                  "Order ID",
+                  "Carrier",
+                  "Tracking",
+                  "Status",
+                  "Shipped",
+                ]}
+                page={activityPages.shipments}
+                totalCount={activityCounts.shipments}
+                loading={activityLoading}
+                onPageChange={(page) => changeActivityPage("shipments", page)}
                 render={(row) => [
+                  row.order_id,
                   row.carrier ?? "—",
                   row.tracking_number ?? "—",
                   row.status,
@@ -2190,8 +2927,13 @@ export default function AdminDashboard() {
               <ActivityTable
                 title="Returns"
                 rows={activityRows.returns}
-                columns={["Reason", "Status", "Restock", "Created"]}
+                columns={["Order ID", "Reason", "Status", "Restock", "Created"]}
+                page={activityPages.returns}
+                totalCount={activityCounts.returns}
+                loading={activityLoading}
+                onPageChange={(page) => changeActivityPage("returns", page)}
                 render={(row) => [
+                  row.order_id,
                   row.reason,
                   row.status,
                   row.restock ? "Yes" : "No",
@@ -2201,32 +2943,69 @@ export default function AdminDashboard() {
               <ActivityTable
                 title="Inventory movements"
                 rows={activityRows.inventoryMovements}
-                columns={["Movement", "Quantity", "Reference", "Created"]}
+                columns={[
+                  "Variant ID",
+                  "Movement",
+                  "Quantity",
+                  "Reference",
+                  "Reason",
+                  "Created",
+                ]}
+                page={activityPages.inventoryMovements}
+                totalCount={activityCounts.inventoryMovements}
+                loading={activityLoading}
+                onPageChange={(page) =>
+                  changeActivityPage("inventoryMovements", page)
+                }
                 render={(row) => [
+                  row.product_variant_id,
                   row.movement_type,
                   row.quantity_change.toLocaleString(),
-                  row.reference_type,
+                  `${row.reference_type}${
+                    row.reference_id ? ` / ${row.reference_id}` : ""
+                  }`,
+                  row.reason ?? "—",
                   formatDate(row.created_at),
                 ]}
               />
               <ActivityTable
                 title="Order lifecycle"
                 rows={activityRows.statusHistory}
-                columns={["From", "To", "Payment", "Created"]}
+                columns={[
+                  "Order ID",
+                  "From",
+                  "To",
+                  "Payment",
+                  "Reason",
+                  "Created",
+                ]}
+                page={activityPages.statusHistory}
+                totalCount={activityCounts.statusHistory}
+                loading={activityLoading}
+                onPageChange={(page) =>
+                  changeActivityPage("statusHistory", page)
+                }
                 render={(row) => [
+                  row.order_id,
                   row.from_status ?? "—",
                   row.to_status,
                   `${row.from_payment_status ?? "—"} → ${
                     row.to_payment_status ?? "—"
                   }`,
+                  row.reason ?? "—",
                   formatDate(row.created_at),
                 ]}
               />
               <ActivityTable
                 title="Administrative audit"
                 rows={activityRows.auditLog}
-                columns={["Action", "Entity", "Details", "Created"]}
+                columns={["Actor ID", "Action", "Entity", "Details", "Created"]}
+                page={activityPages.auditLog}
+                totalCount={activityCounts.auditLog}
+                loading={activityLoading}
+                onPageChange={(page) => changeActivityPage("auditLog", page)}
                 render={(row) => [
+                  row.actor_id ?? "System",
                   row.action,
                   `${row.entity_type}${
                     row.entity_id ? ` #${row.entity_id}` : ""

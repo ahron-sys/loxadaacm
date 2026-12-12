@@ -14,6 +14,9 @@ type SourcingMethod = "wholesale" | "custom_manufacturing" | "print_on_demand"
 
 type PurchaseOrderStatus = "draft" | "ordered" | "partially_received" | "received" | "cancelled"
 
+const HISTORY_PAGE_SIZE = 25
+const QUERY_PAGE_SIZE = 500
+
 interface Supplier {
   id: string
 
@@ -106,6 +109,11 @@ interface SupplierReceipt {
   delivery_reference: string | null
 
   received_at: string
+}
+
+interface PurchaseOrderReference {
+  id: string
+  purchase_order_number: string
 }
 
 interface SupplierReceiptLine {
@@ -261,6 +269,16 @@ function isSupplierReceipt(value: unknown): value is SupplierReceipt {
   )
 }
 
+function isPurchaseOrderReference(
+  value: unknown,
+): value is PurchaseOrderReference {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.purchase_order_number === "string"
+  )
+}
+
 function isSupplierReceiptLine(value: unknown): value is SupplierReceiptLine {
   return (
     isRecord(value) &&
@@ -285,6 +303,31 @@ function readRows<T>(
   return value
 }
 
+async function readAllPages<T>(
+  readPage: (
+    start: number,
+    end: number,
+  ) => Promise<{
+    data: T[] | null
+    count: number | null
+    error: { message: string } | null
+  }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let offset = 0; ; offset += QUERY_PAGE_SIZE) {
+    const page = await readPage(offset, offset + QUERY_PAGE_SIZE - 1)
+    if (page.error) throw page.error
+    if (page.count === null)
+      throw new Error("Unable to count procurement records.")
+    const pageRows = page.data ?? []
+    rows.push(...pageRows)
+    if (offset + pageRows.length >= page.count) return rows
+    if (pageRows.length === 0) {
+      throw new Error("Procurement pagination stopped before all rows loaded.")
+    }
+  }
+}
+
 function showError(error: unknown): string {
   return error instanceof Error ? error.message : "Supplier operation failed."
 }
@@ -301,18 +344,74 @@ function labelSourcingMethod(method: SourcingMethod) {
   return SOURCING_METHODS.find(({ value }) => value === method)?.label ?? method
 }
 
+function HistoryPagination({
+  page,
+  pageSize,
+  totalCount,
+  label,
+  loading,
+  onPageChange,
+}: {
+  page: number
+  pageSize: number
+  totalCount: number
+  label: string
+  loading: boolean
+  onPageChange: (page: number) => void
+}) {
+  const pageCount = Math.ceil(totalCount / pageSize)
+  const firstRecord = totalCount === 0 ? 0 : page * pageSize + 1
+  const lastRecord = Math.min((page + 1) * pageSize, totalCount)
+
+  return (
+    <div className="mt-3 flex flex-col gap-3 border-t border-black/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="font-mono text-[0.65rem] text-black/55" aria-live="polite">
+        Showing {firstRecord}–{lastRecord} of {totalCount.toLocaleString()}{" "}
+        {label}
+      </p>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={loading || page === 0}
+          onClick={() => onPageChange(page - 1)}
+          className="border border-black/15 px-3 py-2 font-mono text-[0.65rem] uppercase disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span className="min-w-20 text-center font-mono text-[0.65rem] text-black/55">
+          Page {pageCount === 0 ? 0 : page + 1} of {pageCount}
+        </span>
+        <button
+          type="button"
+          disabled={loading || page + 1 >= pageCount}
+          onClick={() => onPageChange(page + 1)}
+          className="border border-black/15 px-3 py-2 font-mono text-[0.65rem] uppercase disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function SupplierProcurement() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
 
   const [sources, setSources] = useState<SupplierSource[]>([])
 
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
+  const [ordersPage, setOrdersPage] = useState(0)
+  const [ordersCount, setOrdersCount] = useState(0)
 
   const [orderLines, setOrderLines] = useState<PurchaseOrderLine[]>([])
 
   const [variants, setVariants] = useState<ProductVariant[]>([])
 
   const [receipts, setReceipts] = useState<SupplierReceipt[]>([])
+  const [receiptsPage, setReceiptsPage] = useState(0)
+  const [receiptsCount, setReceiptsCount] = useState(0)
+  const [receiptOrderNumbers, setReceiptOrderNumbers] =
+    useState<Record<string, string>>({})
 
   const [receiptLines, setReceiptLines] = useState<SupplierReceiptLine[]>([])
 
@@ -384,42 +483,58 @@ export default function SupplierProcurement() {
       const client = getSupabaseClient()
 
       const [
-        supplierResult,
-        sourceResult,
+        supplierData,
+        sourceData,
         orderResult,
-        variantResult,
+        variantData,
         receiptResult,
       ] = await Promise.all([
-        client.from("supplier_registry").select("*").order("legal_name"),
-        client
-          .from("product_supplier_sources")
-          .select("*")
-          .order("created_at", { ascending: false }),
+        readAllPages(async (start, end) =>
+          client
+            .from("supplier_registry")
+            .select("*", { count: "exact" })
+            .order("legal_name")
+            .order("id")
+            .range(start, end),
+        ),
+        readAllPages(async (start, end) =>
+          client
+            .from("product_supplier_sources")
+            .select("*", { count: "exact" })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(start, end),
+        ),
         client
           .from("supplier_purchase_orders")
-          .select("*")
+          .select("*", { count: "exact" })
           .order("ordered_at", { ascending: false })
-          .limit(50),
-        client
-          .from("product_variants")
-          .select("id, product_id, size, stock")
-          .order("product_id"),
+          .order("id", { ascending: false })
+          .range(
+            ordersPage * HISTORY_PAGE_SIZE,
+            (ordersPage + 1) * HISTORY_PAGE_SIZE - 1,
+          ),
+        readAllPages(async (start, end) =>
+          client
+            .from("product_variants")
+            .select("id, product_id, size, stock", { count: "exact" })
+            .order("product_id")
+            .order("id")
+            .range(start, end),
+        ),
         client
           .from("supplier_receipts")
-          .select("*")
+          .select("*", { count: "exact" })
           .order("received_at", { ascending: false })
-          .limit(20),
+          .order("id", { ascending: false })
+          .range(
+            receiptsPage * HISTORY_PAGE_SIZE,
+            (receiptsPage + 1) * HISTORY_PAGE_SIZE - 1,
+          ),
       ])
 
-      const failure = [
-        supplierResult.error,
-        sourceResult.error,
-        orderResult.error,
-        variantResult.error,
-        receiptResult.error,
-      ].find(Boolean)
-
-      if (failure) throw failure
+      if (orderResult.error) throw orderResult.error
+      if (receiptResult.error) throw receiptResult.error
 
       const orderRows = readRows(
         orderResult.data,
@@ -431,39 +546,90 @@ export default function SupplierProcurement() {
         isSupplierReceipt,
         "receipts",
       )
-      let orderLineData: unknown[] = []
-      let receiptLineData: unknown[] = []
-
-      if (orderRows.length) {
-        const { data, error: lineError } = await client
-          .from("supplier_purchase_order_lines")
-          .select("*")
-          .in(
-            "purchase_order_id",
-            orderRows.map((order) => order.id),
-          )
-          .order("created_at", { ascending: false })
-        if (lineError) throw lineError
-        orderLineData = data
+      if (orderResult.count === null || receiptResult.count === null) {
+        throw new Error("Unable to count procurement history.")
       }
 
-      if (receiptRows.length) {
-        const { data, error: receiptLineError } = await client
-          .from("supplier_receipt_lines")
-          .select("receipt_id, purchase_order_line_id, quantity_received")
-          .in(
-            "receipt_id",
-            receiptRows.map((receipt) => receipt.id),
-          )
-        if (receiptLineError) throw receiptLineError
-        receiptLineData = data
-      }
-
-      setSuppliers(readRows(supplierResult.data, isSupplier, "suppliers"))
-
-      setSources(
-        readRows(sourceResult.data, isSupplierSource, "supplier sources"),
+      setOrdersCount(orderResult.count)
+      setReceiptsCount(receiptResult.count)
+      const lastOrdersPage = Math.max(
+        0,
+        Math.ceil(orderResult.count / HISTORY_PAGE_SIZE) - 1,
       )
+      const lastReceiptsPage = Math.max(
+        0,
+        Math.ceil(receiptResult.count / HISTORY_PAGE_SIZE) - 1,
+      )
+      if (ordersPage > lastOrdersPage || receiptsPage > lastReceiptsPage) {
+        setOrders([])
+        setOrderLines([])
+        setReceipts([])
+        setReceiptLines([])
+        setOrdersPage(Math.min(ordersPage, lastOrdersPage))
+        setReceiptsPage(Math.min(receiptsPage, lastReceiptsPage))
+        return
+      }
+
+      const orderLineData = orderRows.length
+        ? await readAllPages(async (start, end) =>
+            client
+              .from("supplier_purchase_order_lines")
+              .select("*", { count: "exact" })
+              .in(
+                "purchase_order_id",
+                orderRows.map((order) => order.id),
+              )
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false })
+              .range(start, end),
+          )
+        : []
+
+      const receiptLineData = receiptRows.length
+        ? await readAllPages(async (start, end) =>
+            client
+              .from("supplier_receipt_lines")
+              .select("receipt_id, purchase_order_line_id, quantity_received", {
+                count: "exact",
+              })
+              .in(
+                "receipt_id",
+                receiptRows.map((receipt) => receipt.id),
+              )
+              .order("receipt_id")
+              .order("purchase_order_line_id")
+              .range(start, end),
+          )
+        : []
+      const knownOrderNumbers = new Map(
+        orderRows.map((order) => [order.id, order.purchase_order_number]),
+      )
+      const missingOrderIds = [
+        ...new Set(
+          receiptRows
+            .map((receipt) => receipt.purchase_order_id)
+            .filter((id) => !knownOrderNumbers.has(id)),
+        ),
+      ]
+      let linkedOrderNumbers = new Map(knownOrderNumbers)
+      if (missingOrderIds.length) {
+        const { data, error: linkedOrdersError } = await client
+          .from("supplier_purchase_orders")
+          .select("id, purchase_order_number")
+          .in("id", missingOrderIds)
+        if (linkedOrdersError) throw linkedOrdersError
+        for (const order of readRows(
+          data,
+          isPurchaseOrderReference,
+          "receipt purchase-order references",
+        )) {
+          linkedOrderNumbers.set(order.id, order.purchase_order_number)
+        }
+      }
+
+      setSuppliers(readRows(supplierData, isSupplier, "suppliers"))
+
+      setSources(readRows(sourceData, isSupplierSource, "supplier sources"))
 
       setOrders(orderRows)
 
@@ -471,11 +637,10 @@ export default function SupplierProcurement() {
         readRows(orderLineData, isPurchaseOrderLine, "purchase-order lines"),
       )
 
-      setVariants(
-        readRows(variantResult.data, isProductVariant, "product variants"),
-      )
+      setVariants(readRows(variantData, isProductVariant, "product variants"))
 
       setReceipts(receiptRows)
+      setReceiptOrderNumbers(Object.fromEntries(linkedOrderNumbers))
 
       setReceiptLines(
         readRows(
@@ -489,7 +654,7 @@ export default function SupplierProcurement() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [ordersPage, receiptsPage])
 
   useEffect(() => {
     void load().catch((loadError: unknown) => setError(showError(loadError)))
@@ -779,6 +944,7 @@ export default function SupplierProcurement() {
       )
 
       if (createError) throw createError
+      setOrdersPage(0)
 
       setOrderForm({
         sourceId: "",
@@ -825,6 +991,7 @@ export default function SupplierProcurement() {
       )
 
       if (receiveError) throw receiveError
+      setReceiptsPage(0)
 
       setReceiptForm((current) => ({
         ...current,
@@ -1646,19 +1813,25 @@ export default function SupplierProcurement() {
             </tbody>
           </table>
         </div>
+        <HistoryPagination
+          page={ordersPage}
+          pageSize={HISTORY_PAGE_SIZE}
+          totalCount={ordersCount}
+          label="purchase orders"
+          loading={loading || busy}
+          onPageChange={setOrdersPage}
+        />
       </article>
 
       <article className={panelClass}>
         <h3 className="font-display text-lg font-black uppercase">
-          Recent goods receipts
+          Goods receipts ({receiptsCount.toLocaleString()})
         </h3>
         <p className="mb-3 mt-1 text-xs text-black/55">
-          Each receipt is retained as a traceable inventory source.
+          All recorded receipts are available, newest first.
         </p>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {receipts.map((receipt) => {
-            const order = ordersById.get(receipt.purchase_order_id)
-
             const totalReceived = receiptLines
 
               .filter((line) => line.receipt_id === receipt.id)
@@ -1671,8 +1844,9 @@ export default function SupplierProcurement() {
                   {receipt.receipt_number}
                 </p>
                 <p className="font-mono text-[0.65rem] text-black/55">
-                  {order?.purchase_order_number ?? "Purchase order"} ·{" "}
-                  {totalReceived} units ·{" "}
+                  {receiptOrderNumbers[receipt.purchase_order_id] ??
+                    "Purchase order"}{" "}
+                  · {totalReceived} units ·{" "}
                   {new Date(receipt.received_at).toLocaleDateString()}
                 </p>
                 {receipt.delivery_reference && (
@@ -1689,6 +1863,14 @@ export default function SupplierProcurement() {
             </p>
           )}
         </div>
+        <HistoryPagination
+          page={receiptsPage}
+          pageSize={HISTORY_PAGE_SIZE}
+          totalCount={receiptsCount}
+          label="goods receipts"
+          loading={loading || busy}
+          onPageChange={setReceiptsPage}
+        />
       </article>
     </section>
   )
