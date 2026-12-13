@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
+import { Link } from "react-router"
 
 import {
   SERIES_LIST,
@@ -306,6 +307,8 @@ export default function ProductEditor({
           .from("supplier_registry")
 
           .select("id, legal_name, verification_status", { count: "exact" })
+
+          .eq("is_synthetic", false)
 
           .order("legal_name")
 
@@ -1106,6 +1109,18 @@ export default function ProductEditor({
                 evidence are reviewed.
               </p>
             </div>
+            {!suppliers.length && !supplierError && (
+              <p className="border-l-2 border-amber-700 px-4 py-3 text-xs leading-5 text-amber-950">
+                No operational suppliers are registered yet.{" "}
+                <Link
+                  to="/admin?section=suppliers"
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Register a supplier
+                </Link>{" "}
+                before linking this product to a vendor.
+              </p>
+            )}
             <label className="block max-w-xl space-y-2">
               <span className="block font-mono text-[0.6rem] uppercase text-black/50">
                 Supplier

@@ -1586,17 +1586,83 @@ export default function SupplierProcurement({
     <section id="suppliers" className="scroll-mt-24 space-y-6">
       <div>
         <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-          Operational sourcing · real and simulation scopes
+          Supplier sourcing · procurement · inventory
         </p>
         <h2 className="mt-1 font-display text-3xl font-black uppercase">
           Suppliers &amp; receiving
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-black/60">
-          Real suppliers remain separate from clearly marked simulation-only
-          suppliers. Purchase orders change inventory only when a goods receipt
-          is recorded.
+          Register and verify vendors, approve product sources, then receive
+          purchase orders into inventory. A purchase order does not change
+          stock; recording its goods receipt updates the selected product
+          variant and adds an inventory movement.
         </p>
       </div>
+
+      <article className="border border-black/15 bg-white/45 p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div>
+            <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-black/45">
+              Inventory connection
+            </p>
+            <h3 className="mt-1 font-display text-xl font-black uppercase">
+              From supplier to variant stock
+            </h3>
+          </div>
+          {reportingScope !== "synthetic" && (
+            <nav
+              aria-label="Supplier workflow shortcuts"
+              className="flex flex-wrap gap-2"
+            >
+              <a href="#register-supplier" className={buttonClass}>
+                Register supplier
+              </a>
+              <a href="#assign-product-source" className={buttonClass}>
+                Assign product source
+              </a>
+              <a href="#supplier-procurement" className={buttonClass}>
+                Purchase / receive
+              </a>
+            </nav>
+          )}
+        </div>
+        <ol className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <li className="border border-black/10 bg-white/60 p-3">
+            <strong className="font-mono text-xs uppercase">1. Register</strong>
+            <p className="mt-1 text-xs leading-5 text-black/60">
+              Save the vendor's actual business and contact details. The
+              supplier remains pending until reviewed.
+            </p>
+          </li>
+          <li className="border border-black/10 bg-white/60 p-3">
+            <strong className="font-mono text-xs uppercase">
+              2. Approve source
+            </strong>
+            <p className="mt-1 text-xs leading-5 text-black/60">
+              Link a product, verify authorization and terms, and activate the
+              supplier and product source.
+            </p>
+          </li>
+          <li className="border border-black/10 bg-white/60 p-3">
+            <strong className="font-mono text-xs uppercase">
+              3. Place order
+            </strong>
+            <p className="mt-1 text-xs leading-5 text-black/60">
+              Create a purchase order for a specific product variant. Stock is
+              unchanged at this stage.
+            </p>
+          </li>
+          <li className="border border-black/10 bg-white/60 p-3">
+            <strong className="font-mono text-xs uppercase">
+              4. Receive goods
+            </strong>
+            <p className="mt-1 text-xs leading-5 text-black/60">
+              Record delivered units against the order line. The receipt adds
+              them to that variant’s stock and records the inventory movement.
+            </p>
+          </li>
+        </ol>
+      </article>
 
       {error && (
         <p
@@ -1622,13 +1688,13 @@ export default function SupplierProcurement({
                 Admin-only · no real vendor contact or payment
               </p>
               <h3 className="mt-1 font-display text-xl font-black uppercase">
-                Ghost supplier operations
+                Simulation supplier operations
               </h3>
               <p className="mt-2 max-w-3xl text-xs leading-5 text-violet-950/75">
-                Creates batch-tagged demonstration suppliers and sourcing
-                relationships. Purchase orders and receipts are stored as
-                synthetic records. A receipt increases the matching production
-                variant stock, so record only goods you intend to simulate.
+                Creates batch-tagged simulation suppliers and sourcing
+                relationships. Purchase orders and receipts are stored with
+                their simulation batch. Receiving simulated goods increases
+                variant stock, so use only quantities intended for simulation.
               </p>
             </div>
             <span className="w-fit border border-violet-900/25 px-2 py-1 font-mono text-[0.6rem] uppercase text-violet-950">
@@ -1720,9 +1786,10 @@ export default function SupplierProcurement({
       )}
       {reportingScope !== "synthetic" && (
         <p className="border border-amber-900/20 bg-amber-50 p-3 text-sm text-amber-950">
-          Real supplier sourcing: {sourcedProductCount} of {PRODUCTS.length}{" "}
-          products covered. Synthetic suppliers are excluded from this count.
-          Existing variant stock is not proof of verified sourcing.
+          Operational supplier coverage: {sourcedProductCount} of{" "}
+          {PRODUCTS.length} products have an approved source from an active
+          supplier. Simulation-only records are excluded; existing stock does
+          not prove verified sourcing.
         </p>
       )}
       {loading && (
@@ -1733,7 +1800,7 @@ export default function SupplierProcurement({
 
       <div className="grid gap-6 xl:grid-cols-2">
         {reportingScope !== "synthetic" && (
-          <article className={panelClass}>
+          <article id="register-supplier" className={panelClass}>
             <h3 className="font-display text-xl font-black uppercase">
               Register a supplier
             </h3>
@@ -1927,7 +1994,7 @@ export default function SupplierProcurement({
         )}
 
         {reportingScope !== "synthetic" && (
-          <article className={panelClass}>
+          <article id="assign-product-source" className={panelClass}>
             <h3 className="font-display text-xl font-black uppercase">
               Assign a product source
             </h3>
@@ -2189,7 +2256,7 @@ export default function SupplierProcurement({
         )}
       </div>
 
-      <article className={panelClass}>
+      <article id="supplier-procurement" className={panelClass}>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="font-mono text-[0.6rem] uppercase tracking-[0.16em] text-black/45">
