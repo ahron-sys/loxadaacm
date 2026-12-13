@@ -91,6 +91,7 @@ async function loadInventoryHealthSummary(
 ) {
   const counts: Record<string, number> = {}
   let quantityOnHand = 0
+  let virtualQuantityOnHand = 0
   let totalCount = 0
 
   if (scope !== "combined") {
@@ -148,15 +149,20 @@ async function loadInventoryHealthSummary(
               : "healthy"
       counts[key] = (counts[key] ?? 0) + 1
     }
-    return { counts, quantityOnHand, totalCount }
+    if (scope === "synthetic") {
+      virtualQuantityOnHand = quantityOnHand
+      quantityOnHand = 0
+    }
+    return { counts, quantityOnHand, virtualQuantityOnHand, totalCount }
   }
 
   for (let offset = 0; ; offset += INVENTORY_HEALTH_PAGE_SIZE) {
     const { data, count, error } = await client
       .from("admin_v_inventory_health")
-      .select("product_variant_id, inventory_health, quantity_on_hand", {
-        count: "exact",
-      })
+      .select(
+        "product_variant_id, inventory_health, quantity_on_hand, virtual_quantity_on_hand",
+        { count: "exact" },
+      )
       .order("product_variant_id")
       .range(offset, offset + INVENTORY_HEALTH_PAGE_SIZE - 1)
 
@@ -171,6 +177,7 @@ async function loadInventoryHealthSummary(
       const key = String(row.inventory_health ?? "unknown")
       counts[key] = (counts[key] ?? 0) + 1
       quantityOnHand += Number(row.quantity_on_hand ?? 0)
+      virtualQuantityOnHand += Number(row.virtual_quantity_on_hand ?? 0)
     }
 
     if (offset + rows.length >= totalCount) break
@@ -181,7 +188,7 @@ async function loadInventoryHealthSummary(
     }
   }
 
-  return { counts, quantityOnHand, totalCount }
+  return { counts, quantityOnHand, virtualQuantityOnHand, totalCount }
 }
 
 async function loadAwaitingPaymentSummary(
@@ -215,7 +222,9 @@ async function loadAwaitingPaymentSummary(
 
     if (offset + rows.length >= resultCount) break
     if (rows.length === 0) {
-      throw new Error("Awaiting-payment pagination stopped before all rows loaded.")
+      throw new Error(
+        "Awaiting-payment pagination stopped before all rows loaded.",
+      )
     }
   }
 
@@ -555,6 +564,7 @@ export default function AdminDashboard() {
     useState<Record<string, number>>({})
   const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
   const [availableInventoryUnits, setAvailableInventoryUnits] = useState(0)
+  const [virtualInventoryUnits, setVirtualInventoryUnits] = useState(0)
   const [catalogProductCount, setCatalogProductCount] = useState(0)
   const [salesAnalysisRows, setSalesAnalysisRows] =
     useState<DailySalesRecord[]>([])
@@ -807,17 +817,16 @@ export default function AdminDashboard() {
         awaitingPayment,
         userRes,
         productCountRes,
-      ] =
-        await Promise.all([
-          client.from(summaryView).select("*").maybeSingle(),
-          loadInventoryHealthSummary(client, reportingScope),
-          loadAwaitingPaymentSummary(client, reportingScope),
-          client.auth.getUser(),
-          client
-            .from("products")
-            .select("id", { count: "exact", head: true })
-            .eq("is_active", true),
-        ])
+      ] = await Promise.all([
+        client.from(summaryView).select("*").maybeSingle(),
+        loadInventoryHealthSummary(client, reportingScope),
+        loadAwaitingPaymentSummary(client, reportingScope),
+        client.auth.getUser(),
+        client
+          .from("products")
+          .select("id", { count: "exact", head: true })
+          .eq("is_active", true),
+      ])
 
       if (requestId !== operationalRequestId.current) return
       if (summaryRes.error) throw summaryRes.error
@@ -844,6 +853,7 @@ export default function AdminDashboard() {
       setOperationalHealthCounts(healthSummary.counts)
       setOperationalInventoryRows(healthSummary.totalCount)
       setAvailableInventoryUnits(healthSummary.quantityOnHand)
+      setVirtualInventoryUnits(healthSummary.virtualQuantityOnHand)
       setCatalogProductCount(productCountRes.count)
 
       setCurrentUserId(currentUser?.id ?? null)
@@ -1377,8 +1387,12 @@ export default function AdminDashboard() {
       value: overviewMetrics.paidToFulfill.toLocaleString(),
     },
     {
-      label: "Available units now",
+      label: "Saleable units now",
       value: availableInventoryUnits.toLocaleString(),
+    },
+    {
+      label: "Virtual units · not saleable",
+      value: virtualInventoryUnits.toLocaleString(),
     },
     {
       label: "Active catalog products",
@@ -2120,8 +2134,9 @@ export default function AdminDashboard() {
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-black/60">
               Order totals and paid revenue use the selected order-date range.
-              Available inventory and active products always show the current
-              database state.
+              Saleable and virtual inventory are shown separately using the
+              current database state. Virtual supplier units are excluded from
+              customer checkout.
             </p>
             <form
               className="mt-5 flex flex-wrap items-end gap-3"
@@ -2189,7 +2204,7 @@ export default function AdminDashboard() {
                 December 2026 is partial through December 12.
               </p>
             )}
-            <div className="mt-7 grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="mt-7 grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-6">
               {overviewDisplayMetrics.map((metric) => (
                 <article
                   key={metric.label}
@@ -2953,7 +2968,9 @@ export default function AdminDashboard() {
           <div className={activeNav === "Suppliers" ? "" : "hidden"}>
             <SupplierProcurement
               reportingScope={reportingScope}
-              canManageSimulation={accountRole === "admin"}
+              canManageSimulation={
+                accountRole === "admin" || accountRole === "manager"
+              }
             />
           </div>
 
@@ -3355,9 +3372,9 @@ export default function AdminDashboard() {
               with order records match this range. Paid revenue is shown in PHP.
             </p>
             <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-            Checkout orders count as order records while payment is pending.
-            They are not paid revenue until payment is verified; cancelled
-            records remain visible in order volume.
+              Checkout orders count as order records while payment is pending.
+              They are not paid revenue until payment is verified; cancelled
+              records remain visible in order volume.
             </p>
             {salesRange.to === REPORTING_END && (
               <p className="mt-2 font-mono text-[0.65rem] text-amber-800">
@@ -3664,7 +3681,8 @@ export default function AdminDashboard() {
                   {formatCurrency(operationalSummary.paid_revenue, "PHP")}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  {operationalSummary.paid_orders.toLocaleString()} paid orders · verified payments only
+                  {operationalSummary.paid_orders.toLocaleString()} paid orders
+                  · verified payments only
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">
@@ -3675,7 +3693,8 @@ export default function AdminDashboard() {
                   {formatCurrency(awaitingPaymentSummary.total, "PHP")}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  {awaitingPaymentSummary.count.toLocaleString()} non-cancelled order(s) awaiting confirmation
+                  {awaitingPaymentSummary.count.toLocaleString()} non-cancelled
+                  order(s) awaiting confirmation
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">

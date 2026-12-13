@@ -162,6 +162,20 @@ interface ProductVariant {
   size: string
 
   stock: number
+
+  reserved_stock: number
+
+  virtual_stock: number
+
+  virtual_reserved_stock: number
+}
+
+interface VirtualInventoryBalance {
+  product_variant_id: string
+
+  virtual_stock: number
+
+  virtual_reserved_stock: number
 }
 
 interface SupplierReceipt {
@@ -362,15 +376,16 @@ function isPurchaseOrderLine(value: unknown): value is PurchaseOrderLine {
   )
 }
 
-function isProductVariant(value: unknown): value is ProductVariant {
+function isVirtualInventoryBalance(
+  value: unknown,
+): value is VirtualInventoryBalance {
   return (
     isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.product_id === "number" &&
-    Number.isInteger(value.product_id) &&
-    typeof value.size === "string" &&
-    typeof value.stock === "number" &&
-    Number.isInteger(value.stock)
+    typeof value.product_variant_id === "string" &&
+    typeof value.virtual_stock === "number" &&
+    Number.isInteger(value.virtual_stock) &&
+    typeof value.virtual_reserved_stock === "number" &&
+    Number.isInteger(value.virtual_reserved_stock)
   )
 }
 
@@ -773,7 +788,9 @@ export default function SupplierProcurement({
 
             .from("product_variants")
 
-            .select("id, product_id, size, stock", { count: "exact" })
+            .select("id, product_id, size, stock, reserved_stock", {
+              count: "exact",
+            })
 
             .order("product_id")
 
@@ -858,6 +875,38 @@ export default function SupplierProcurement({
         isSupplierReceipt,
 
         "receipts",
+      )
+
+      const variantRows = readRows(
+        variantData,
+        (
+          value,
+        ): value is Omit<ProductVariant, "virtual_stock" | "virtual_reserved_stock"> =>
+          isRecord(value) &&
+          typeof value.id === "string" &&
+          typeof value.product_id === "number" &&
+          Number.isInteger(value.product_id) &&
+          typeof value.size === "string" &&
+          typeof value.stock === "number" &&
+          Number.isInteger(value.stock) &&
+          typeof value.reserved_stock === "number" &&
+          Number.isInteger(value.reserved_stock),
+        "product variants",
+      )
+      let virtualBalances: VirtualInventoryBalance[] = []
+      if (canManageSimulation) {
+        const { data, error: balanceError } = await client
+          .from("virtual_inventory_balances")
+          .select("product_variant_id, virtual_stock, virtual_reserved_stock")
+        if (balanceError) throw balanceError
+        virtualBalances = readRows(
+          data,
+          isVirtualInventoryBalance,
+          "virtual inventory balances",
+        )
+      }
+      const virtualBalancesByVariant = new Map(
+        virtualBalances.map((balance) => [balance.product_variant_id, balance]),
       )
 
       const performanceOrders = await readAllPages(async (start, end) => {
@@ -1085,7 +1134,21 @@ export default function SupplierProcurement({
         readRows(orderLineData, isPurchaseOrderLine, "purchase-order lines"),
       )
 
-      setVariants(readRows(variantData, isProductVariant, "product variants"))
+      setVariants(
+        variantRows.map((variant) => {
+          const balance = virtualBalancesByVariant.get(variant.id)
+          if (canManageSimulation && !balance) {
+            throw new Error(
+              `Virtual inventory is missing for variant ${variant.id}.`,
+            )
+          }
+          return {
+            ...variant,
+            virtual_stock: balance?.virtual_stock ?? 0,
+            virtual_reserved_stock: balance?.virtual_reserved_stock ?? 0,
+          }
+        }),
+      )
 
       setReceipts(receiptRows)
 
@@ -1197,13 +1260,13 @@ export default function SupplierProcurement({
     await runAction(async () => {
       if (!canManageSimulation) {
         throw new Error(
-          "Administrator access is required for simulation operations.",
+          "Administrator access is required for virtual supplier operations.",
         )
       }
 
       const seed = crypto.randomUUID()
 
-      const name = `LOXADA Ghost Supplier Demo ${new Date().toISOString()}`
+      const name = `LOXADA Virtual Supplier Batch ${new Date().toISOString()}`
 
       const result = await invokeSimulationAdmin({
         action: "create_batch",
@@ -1214,13 +1277,13 @@ export default function SupplierProcurement({
       })
 
       if (typeof result.batch_id !== "string") {
-        throw new Error("The simulation batch was not created.")
+        throw new Error("The virtual-supplier batch was not created.")
       }
 
       setActiveSimulationBatchId(result.batch_id)
 
       setNotice(
-        "An isolated simulation batch is ready; no supplier data has been generated yet.",
+        "An isolated virtual-supplier batch is ready; supplier records have not been generated yet.",
       )
     })
   }
@@ -1229,12 +1292,14 @@ export default function SupplierProcurement({
     await runAction(async () => {
       if (!canManageSimulation) {
         throw new Error(
-          "Administrator access is required for simulation operations.",
+          "Administrator access is required for virtual supplier operations.",
         )
       }
 
       if (!activeSimulationBatchId) {
-        throw new Error("Create or select a running simulation batch first.")
+        throw new Error(
+          "Create or select a running virtual-supplier batch first.",
+        )
       }
 
       const result = await invokeSimulationAdmin({
@@ -1245,7 +1310,7 @@ export default function SupplierProcurement({
 
       if (result.supplier_count !== 6) {
         throw new Error(
-          "The simulation did not return the expected six suppliers.",
+          "The virtual supplier operation did not return six supplier profiles.",
         )
       }
 
@@ -1255,7 +1320,7 @@ export default function SupplierProcurement({
           : 0
 
       setNotice(
-        `Created or refreshed six simulation-only suppliers and sourcing for ${productCount} active products.`,
+        `Created or refreshed six virtual supplier profiles and sourcing for ${productCount} active products.`,
       )
     })
   }
@@ -1467,7 +1532,7 @@ export default function SupplierProcurement({
         selectedSource.simulation_batch_id !== activeSimulationBatchId
       ) {
         throw new Error(
-          "Choose a supplier source from the active simulation batch.",
+          "Choose a supplier source from the active virtual-supplier batch.",
         )
       }
 
@@ -1529,7 +1594,7 @@ export default function SupplierProcurement({
     if (
       ordersById.get(line.purchase_order_id)?.is_synthetic &&
       !window.confirm(
-        "Record a SIMULATION-ONLY receipt? This will increase production variant stock while keeping the movement linked to the selected simulation batch.",
+        "Record a virtual receipt? The received units will stay out of customer-saleable stock and remain linked to this batch.",
       )
     ) {
       return
@@ -1568,7 +1633,7 @@ export default function SupplierProcurement({
 
       setNotice(
         ordersById.get(line.purchase_order_id)?.is_synthetic
-          ? "Synthetic goods receipt recorded; inventory and reporting retain the simulation batch label."
+          ? "Virtual receipt recorded; units are isolated from customer-saleable stock and remain batch-traceable."
           : "Goods receipt recorded and variant stock updated.",
       )
     })
@@ -1657,8 +1722,9 @@ export default function SupplierProcurement({
               4. Receive goods
             </strong>
             <p className="mt-1 text-xs leading-5 text-black/60">
-              Record delivered units against the order line. The receipt adds
-              them to that variant’s stock and records the inventory movement.
+              Record delivered units against the order line. A real receipt adds
+              saleable units. Virtual supplier receipts add isolated,
+              non-saleable units. Both retain an inventory movement.
             </p>
           </li>
         </ol>
@@ -1685,25 +1751,24 @@ export default function SupplierProcurement({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-violet-950/60">
-                Admin-only · no real vendor contact or payment
+                Administrator-only · no real vendor contact or payment
               </p>
               <h3 className="mt-1 font-display text-xl font-black uppercase">
-                Simulation supplier operations
+                Virtual supplier operations
               </h3>
               <p className="mt-2 max-w-3xl text-xs leading-5 text-violet-950/75">
-                Creates batch-tagged simulation suppliers and sourcing
-                relationships. Purchase orders and receipts are stored with
-                their simulation batch. Receiving simulated goods increases
-                variant stock, so use only quantities intended for simulation.
+                Creates batch-tagged virtual supplier profiles and sourcing
+                relationships. Purchase orders and receipts stay in their batch;
+                received units remain separate from customer-saleable inventory.
               </p>
             </div>
             <span className="w-fit border border-violet-900/25 px-2 py-1 font-mono text-[0.6rem] uppercase text-violet-950">
-              SIMULATION ONLY
+              VIRTUAL · INTERNAL ONLY
             </span>
           </div>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="min-w-64 flex-1 space-y-1 text-xs">
-              <span>Active simulation batch</span>
+              <span>Active virtual-supplier batch</span>
               <select
                 value={activeSimulationBatchId}
                 onChange={(event) =>
@@ -1726,7 +1791,7 @@ export default function SupplierProcurement({
               disabled={busy}
               className={buttonClass}
             >
-              Create supplier batch
+              Create virtual supplier batch
             </button>
             <button
               type="button"
@@ -1734,7 +1799,7 @@ export default function SupplierProcurement({
               disabled={busy || !activeSimulationBatchId}
               className={buttonClass}
             >
-              Create / refresh six suppliers
+              Create / refresh six virtual suppliers
             </button>
           </div>
           {simulationBatches.length > 0 && (
@@ -1750,7 +1815,7 @@ export default function SupplierProcurement({
           className="border border-violet-900/20 bg-violet-50 p-3 text-sm text-violet-950"
           role="status"
         >
-          Real scope hides simulation suppliers. Switch to Combined or Synthetic
+          Real scope hides virtual suppliers. Switch to Combined or Simulation
           to view them.
         </p>
       )}
@@ -1758,14 +1823,15 @@ export default function SupplierProcurement({
         <article className="border border-violet-900/20 bg-violet-50/70 p-5 sm:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-xl font-black uppercase">
-              Simulation suppliers
+              Virtual suppliers
             </h3>
             <span className="font-mono text-[0.6rem] uppercase tracking-wider text-violet-950/65">
-              {syntheticSuppliers.length} synthetic
+              {syntheticSuppliers.length} virtual
             </span>
           </div>
           <p className="mb-4 mt-1 text-xs text-violet-950/70">
-            These batch-tagged suppliers are simulated and are not real vendors.
+            These batch-tagged profiles are virtual and do not represent real
+            vendors.
           </p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {syntheticSuppliers.map((supplier) => (
@@ -2270,7 +2336,7 @@ export default function SupplierProcurement({
             {reportingScope === "combined"
               ? "Combined scope"
               : reportingScope === "synthetic"
-                ? "Synthetic scope"
+                ? "Simulation scope"
                 : "Real scope"}
           </p>
         </div>
@@ -2317,7 +2383,7 @@ export default function SupplierProcurement({
                       </p>
                       {supplier.is_synthetic && (
                         <span className="shrink-0 border border-violet-800/25 px-1.5 py-0.5 font-mono text-[0.55rem] uppercase text-violet-900">
-                          Synthetic
+                          Virtual
                         </span>
                       )}
                     </div>
@@ -2365,7 +2431,7 @@ export default function SupplierProcurement({
           Orders can use only approved suppliers and product sources with
           reviewed authorization evidence. Print-on-demand suppliers are
           recorded as sources, but they do not create stocked purchase orders.
-          Synthetic sources are available only in the selected running batch.
+          Virtual sources are available only in the selected running batch.
         </p>
         <form
           onSubmit={(event) => void createPurchaseOrder(event)}
@@ -2418,7 +2484,7 @@ export default function SupplierProcurement({
                     {PRODUCTS.find((p) => p.id === source.product_id)?.name ??
                       `Product #${source.product_id}`}{" "}
                     · {suppliersById.get(source.supplier_id)?.supplier_code}
-                    {source.is_synthetic ? " · SIMULATION ONLY" : ""}
+                    {source.is_synthetic ? " · VIRTUAL / NON-SALEABLE" : ""}
                   </option>
                 ))}
             </select>
@@ -2441,7 +2507,16 @@ export default function SupplierProcurement({
               <option value="">Select a variant</option>
               {availableVariants.map((variant) => (
                 <option key={variant.id} value={variant.id}>
-                  {variant.size} · current stock {variant.stock}
+                  {variant.size} ·{" "}
+                  {selectedSource?.is_synthetic
+                    ? `virtual available ${Math.max(
+                        0,
+                        variant.virtual_stock - variant.virtual_reserved_stock,
+                      )}`
+                    : `saleable available ${Math.max(
+                        0,
+                        variant.stock - variant.reserved_stock,
+                      )}`}
                 </option>
               ))}
             </select>
@@ -2564,7 +2639,7 @@ export default function SupplierProcurement({
                           {order.purchase_order_number}
                           {order.is_synthetic && (
                             <span className="ml-2 inline-flex border border-violet-800/25 px-1.5 py-0.5 align-middle font-mono text-[0.55rem] uppercase text-violet-900">
-                              Synthetic
+                              Virtual
                             </span>
                           )}
                         </p>
@@ -2724,12 +2799,7 @@ export default function SupplierProcurement({
                   {receipt.receipt_number}
                   {receipt.is_synthetic && (
                     <span className="ml-2 inline-flex border border-violet-800/25 px-1.5 py-0.5 align-middle font-mono text-[0.55rem] uppercase text-violet-900">
-                      Synthetic
-                    </span>
-                  )}
-                  {receipt.is_synthetic && (
-                    <span className="ml-2 inline-flex border border-violet-800/25 px-1.5 py-0.5 align-middle font-mono text-[0.55rem] uppercase text-violet-900">
-                      Synthetic
+                      Virtual
                     </span>
                   )}
                 </p>

@@ -240,11 +240,12 @@ export default function AdminLogin() {
             <div className="mb-3 flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-white/60" />
               <p className="font-mono text-[0.65rem] uppercase tracking-[0.2em] text-white/40">
-                Manager account
+                Administrator account
               </p>
             </div>
             <p className="font-mono text-xs leading-5 text-white/65">
-              Access is granted to Supabase accounts assigned the manager role.
+              Access is granted to Supabase accounts assigned the manager or
+              administrator role.
             </p>
           </div>
 
