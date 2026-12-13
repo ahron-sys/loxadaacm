@@ -25,6 +25,7 @@ import {
   type SalesMetric,
   type SalesTimeGrain,
 } from "../admin/salesAnalytics"
+import SalesTrendChart from "../admin/SalesTrendChart"
 import { csvCell } from "../admin/csv"
 import SupplierProcurement from "../admin/SupplierProcurement"
 import AccountSettings from "../components/AccountSettings"
@@ -181,6 +182,44 @@ async function loadInventoryHealthSummary(
   }
 
   return { counts, quantityOnHand, totalCount }
+}
+
+async function loadAwaitingPaymentSummary(
+  client: ReturnType<typeof getSupabaseClient>,
+  scope: ReportingScope,
+) {
+  let count = 0
+  let total = 0
+
+  for (let offset = 0; ; offset += OVERVIEW_PAGE_SIZE) {
+    let query = client
+      .from("orders")
+      .select("id, total", { count: "exact" })
+      .eq("payment_status", "pending")
+      .neq("status", "cancelled")
+      .order("id")
+      .range(offset, offset + OVERVIEW_PAGE_SIZE - 1)
+
+    if (scope === "real") query = query.eq("is_synthetic", false)
+    if (scope === "synthetic") query = query.eq("is_synthetic", true)
+
+    const { data, error, count: resultCount } = await query
+    if (error) throw error
+    if (resultCount === null) {
+      throw new Error("Unable to count orders awaiting payment.")
+    }
+
+    const rows = data ?? []
+    count = resultCount
+    for (const row of rows) total += Number(row.total ?? 0)
+
+    if (offset + rows.length >= resultCount) break
+    if (rows.length === 0) {
+      throw new Error("Awaiting-payment pagination stopped before all rows loaded.")
+    }
+  }
+
+  return { count, total }
 }
 
 const NAV_ITEMS = [
@@ -508,6 +547,10 @@ export default function AdminDashboard() {
     current_month_paid_revenue: 0,
     current_month_paid_to_fulfill: 0,
   })
+  const [awaitingPaymentSummary, setAwaitingPaymentSummary] = useState({
+    count: 0,
+    total: 0,
+  })
   const [operationalHealthCounts, setOperationalHealthCounts] =
     useState<Record<string, number>>({})
   const [operationalInventoryRows, setOperationalInventoryRows] = useState(0)
@@ -758,10 +801,17 @@ export default function AdminDashboard() {
           : reportingScope === "synthetic"
             ? "admin_v_operational_summary_synthetic"
             : "admin_v_operational_summary"
-      const [summaryRes, healthSummary, userRes, productCountRes] =
+      const [
+        summaryRes,
+        healthSummary,
+        awaitingPayment,
+        userRes,
+        productCountRes,
+      ] =
         await Promise.all([
           client.from(summaryView).select("*").maybeSingle(),
           loadInventoryHealthSummary(client, reportingScope),
+          loadAwaitingPaymentSummary(client, reportingScope),
           client.auth.getUser(),
           client
             .from("products")
@@ -790,6 +840,7 @@ export default function AdminDashboard() {
 
       if (summaryRes.data) setOperationalSummary(summaryRes.data)
 
+      setAwaitingPaymentSummary(awaitingPayment)
       setOperationalHealthCounts(healthSummary.counts)
       setOperationalInventoryRows(healthSummary.totalCount)
       setAvailableInventoryUnits(healthSummary.quantityOnHand)
@@ -1418,7 +1469,7 @@ export default function AdminDashboard() {
       ? "Paid revenue"
       : salesMetric === "paid_orders"
         ? "Paid orders"
-        : "All orders"
+        : "Order records"
   const navigateToSection = (label: string) => {
     setActiveNav(label)
 
@@ -2900,7 +2951,10 @@ export default function AdminDashboard() {
           </section>
 
           <div className={activeNav === "Suppliers" ? "" : "hidden"}>
-            <SupplierProcurement reportingScope={reportingScope} />
+            <SupplierProcurement
+              reportingScope={reportingScope}
+              canManageSimulation={accountRole === "admin"}
+            />
           </div>
 
           <div className={activeNav === "Account" ? "" : "hidden"}>
@@ -3275,7 +3329,7 @@ export default function AdminDashboard() {
                 >
                   <option value="paid_revenue">Paid revenue</option>
                   <option value="paid_orders">Paid orders</option>
-                  <option value="all_orders">All orders</option>
+                  <option value="all_orders">Order records</option>
                 </select>
               </label>
               <p className="font-mono text-[0.65rem] text-black/45">
@@ -3299,6 +3353,11 @@ export default function AdminDashboard() {
                 "no recorded date"}{" "}
               on this daily-record page. {salesCount.toLocaleString()} dates
               with order records match this range. Paid revenue is shown in PHP.
+            </p>
+            <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
+            Checkout orders count as order records while payment is pending.
+            They are not paid revenue until payment is verified; cancelled
+            records remain visible in order volume.
             </p>
             {salesRange.to === REPORTING_END && (
               <p className="mt-2 font-mono text-[0.65rem] text-amber-800">
@@ -3441,6 +3500,11 @@ export default function AdminDashboard() {
                     ; it is descriptive, not a forecast.
                   </p>
                 </section>
+                <SalesTrendChart
+                  periods={salesPeriods}
+                  metric={salesMetric}
+                  metricLabel={salesMetricLabel}
+                />
                 <div className="mt-5 overflow-x-auto border border-black/10 p-3">
                   <div
                     className="grid h-44 items-end gap-1 border-b border-black/20"
@@ -3594,35 +3658,35 @@ export default function AdminDashboard() {
             <div className="grid border-l border-t border-black/15 sm:grid-cols-2 xl:grid-cols-4">
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Total paid revenue
+                  Paid revenue
                 </p>
                 <p className="mt-3 font-display text-2xl font-black">
                   {formatCurrency(operationalSummary.paid_revenue, "PHP")}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  {operationalSummary.paid_orders.toLocaleString()} paid orders
+                  {operationalSummary.paid_orders.toLocaleString()} paid orders · verified payments only
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Awaiting payment
+                  Awaiting payment · not revenue
                 </p>
                 <p className="mt-3 font-display text-2xl font-black">
-                  {formatCurrency(operationalSummary.pending_revenue, "PHP")}
+                  {formatCurrency(awaitingPaymentSummary.total, "PHP")}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  Pending payment value
+                  {awaitingPaymentSummary.count.toLocaleString()} non-cancelled order(s) awaiting confirmation
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">
                 <p className="font-mono text-[0.6rem] uppercase tracking-wider text-black/50">
-                  Total orders
+                  Total order records
                 </p>
                 <p className="mt-3 font-display text-2xl font-black">
                   {operationalSummary.total_orders.toLocaleString()}
                 </p>
                 <p className="mt-2 font-mono text-[0.65rem] leading-5 text-black/50">
-                  All operational orders
+                  Includes unpaid and cancelled records
                 </p>
               </article>
               <article className="border-b border-r border-black/15 p-4">

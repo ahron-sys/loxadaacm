@@ -6,6 +6,8 @@ import { PRODUCTS } from "../data/products"
 
 import { getSupabaseClient } from "../lib/supabase"
 
+import { summarizeSupplierPerformance } from "./supplierAnalytics"
+
 type SupplierStatus = "pending_verification" | "active" | "inactive"
 
 type SourceStatus = "pending_verification" | "approved" | "inactive"
@@ -17,6 +19,40 @@ type ReportingScope = "combined" | "real" | "synthetic"
 
 const HISTORY_PAGE_SIZE = 25
 const QUERY_PAGE_SIZE = 500
+
+interface SimulationBatch {
+  id: string
+  name: string
+  status: "running"
+}
+
+interface SupplierPerformance {
+  supplierId: string
+  orderCount: number
+  orderedUnits: number
+  receivedUnits: number
+  completedOrders: number
+  onTimeOrders: number
+  datedDeliveryCount: number
+}
+
+interface PerformanceOrder {
+  id: string
+  supplier_id: string
+  expected_on: string | null
+  status: PurchaseOrderStatus
+}
+
+interface PerformanceLine {
+  purchase_order_id: string
+  quantity_ordered: number
+  quantity_received: number
+}
+
+interface PerformanceReceipt {
+  purchase_order_id: string
+  received_at: string
+}
 
 interface Supplier {
   id: string
@@ -36,6 +72,10 @@ interface Supplier {
   lead_time_days: number
 
   verification_status: SupplierStatus
+
+  is_synthetic: boolean
+
+  simulation_batch_id: string | null
 }
 
 interface SupplierSource {
@@ -58,6 +98,10 @@ interface SupplierSource {
   lead_time_days: number | null
 
   source_status: SourceStatus
+
+  is_synthetic: boolean
+
+  simulation_batch_id: string | null
 }
 
 interface PurchaseOrder {
@@ -72,6 +116,10 @@ interface PurchaseOrder {
   ordered_at: string
 
   expected_on: string | null
+
+  is_synthetic: boolean
+
+  simulation_batch_id: string | null
 }
 
 interface PurchaseOrderLine {
@@ -110,6 +158,10 @@ interface SupplierReceipt {
   delivery_reference: string | null
 
   received_at: string
+
+  is_synthetic: boolean
+
+  simulation_batch_id: string | null
 }
 
 interface PurchaseOrderReference {
@@ -195,7 +247,48 @@ function isSupplier(value: unknown): value is Supplier {
     typeof value.lead_time_days === "number" &&
     Number.isInteger(value.lead_time_days) &&
     typeof value.verification_status === "string" &&
-    SUPPLIER_STATUSES.has(value.verification_status as SupplierStatus)
+    SUPPLIER_STATUSES.has(value.verification_status as SupplierStatus) &&
+    typeof value.is_synthetic === "boolean" &&
+    isNullableString(value.simulation_batch_id)
+  )
+}
+
+function isSimulationBatch(value: unknown): value is SimulationBatch {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    value.status === "running"
+  )
+}
+
+function isPerformanceOrder(value: unknown): value is PerformanceOrder {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.supplier_id === "string" &&
+    isNullableString(value.expected_on) &&
+    typeof value.status === "string" &&
+    ORDER_STATUSES.has(value.status as PurchaseOrderStatus)
+  )
+}
+
+function isPerformanceLine(value: unknown): value is PerformanceLine {
+  return (
+    isRecord(value) &&
+    typeof value.purchase_order_id === "string" &&
+    typeof value.quantity_ordered === "number" &&
+    Number.isInteger(value.quantity_ordered) &&
+    typeof value.quantity_received === "number" &&
+    Number.isInteger(value.quantity_received)
+  )
+}
+
+function isPerformanceReceipt(value: unknown): value is PerformanceReceipt {
+  return (
+    isRecord(value) &&
+    typeof value.purchase_order_id === "string" &&
+    typeof value.received_at === "string"
   )
 }
 
@@ -214,7 +307,9 @@ function isSupplierSource(value: unknown): value is SupplierSource {
     isNullableNumber(value.minimum_order_quantity) &&
     isNullableNumber(value.lead_time_days) &&
     typeof value.source_status === "string" &&
-    SOURCE_STATUSES.has(value.source_status as SourceStatus)
+    SOURCE_STATUSES.has(value.source_status as SourceStatus) &&
+    typeof value.is_synthetic === "boolean" &&
+    isNullableString(value.simulation_batch_id)
   )
 }
 
@@ -227,7 +322,9 @@ function isPurchaseOrder(value: unknown): value is PurchaseOrder {
     typeof value.status === "string" &&
     ORDER_STATUSES.has(value.status as PurchaseOrderStatus) &&
     typeof value.ordered_at === "string" &&
-    isNullableString(value.expected_on)
+    isNullableString(value.expected_on) &&
+    typeof value.is_synthetic === "boolean" &&
+    isNullableString(value.simulation_batch_id)
   )
 }
 
@@ -266,7 +363,9 @@ function isSupplierReceipt(value: unknown): value is SupplierReceipt {
     typeof value.receipt_number === "string" &&
     typeof value.purchase_order_id === "string" &&
     isNullableString(value.delivery_reference) &&
-    typeof value.received_at === "string"
+    typeof value.received_at === "string" &&
+    typeof value.is_synthetic === "boolean" &&
+    isNullableString(value.simulation_batch_id)
   )
 }
 
@@ -333,6 +432,39 @@ function showError(error: unknown): string {
   return error instanceof Error ? error.message : "Supplier operation failed."
 }
 
+async function invokeSimulationAdmin(body: Record<string, unknown>) {
+  const { data, error } = await getSupabaseClient().functions.invoke(
+    "simulation-admin",
+    { body },
+  )
+
+  if (error) {
+    const context =
+      isRecord(error) && "context" in error ? error.context : null
+    if (context instanceof Response) {
+      try {
+        const detail: unknown = await context.json()
+        if (isRecord(detail) && typeof detail.error === "string") {
+          throw new Error(detail.error)
+        }
+      } catch (parseError) {
+        if (
+          parseError instanceof Error &&
+          parseError.message !== "Unexpected end of JSON input"
+        ) {
+          throw parseError
+        }
+      }
+    }
+    throw error
+  }
+
+  if (!isRecord(data)) {
+    throw new Error("The simulation operation returned an invalid response.")
+  }
+  return data
+}
+
 function formatCurrency(value: number) {
   return new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -397,12 +529,22 @@ function HistoryPagination({
 
 export default function SupplierProcurement({
   reportingScope = "combined",
+  canManageSimulation = false,
 }: {
   reportingScope?: ReportingScope
+  canManageSimulation?: boolean
 }) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
 
   const [sources, setSources] = useState<SupplierSource[]>([])
+
+  const [simulationBatches, setSimulationBatches] = useState<SimulationBatch[]>([])
+
+  const [activeSimulationBatchId, setActiveSimulationBatchId] = useState("")
+
+  const [supplierPerformance, setSupplierPerformance] = useState<
+    SupplierPerformance[]
+  >([])
 
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [ordersPage, setOrdersPage] = useState(0)
@@ -477,6 +619,7 @@ export default function SupplierProcurement({
   const [receiptForm, setReceiptForm] = useState<Record<string, {
     quantity: string
     reference: string
+    idempotencyKey: string
   }>>({})
 
   const load = useCallback(async () => {
@@ -569,6 +712,25 @@ export default function SupplierProcurement({
       if (orderResult.error) throw orderResult.error
       if (receiptResult.error) throw receiptResult.error
 
+      if (canManageSimulation) {
+        const { data, error: batchError } = await client
+          .from("simulation_batches")
+          .select("id, name, status")
+          .eq("status", "running")
+          .order("started_at", { ascending: false })
+        if (batchError) throw batchError
+        const batches = readRows(data, isSimulationBatch, "running simulation batches")
+        setSimulationBatches(batches)
+        setActiveSimulationBatchId((current) =>
+          batches.some((batch) => batch.id === current)
+            ? current
+            : batches[0]?.id ?? "",
+        )
+      } else {
+        setSimulationBatches([])
+        setActiveSimulationBatchId("")
+      }
+
       const orderRows = readRows(
         orderResult.data,
         isPurchaseOrder,
@@ -578,6 +740,64 @@ export default function SupplierProcurement({
         receiptResult.data,
         isSupplierReceipt,
         "receipts",
+      )
+      const performanceOrders = await readAllPages(async (start, end) => {
+        let query = client
+          .from("supplier_purchase_orders")
+          .select("id, supplier_id, expected_on, status", { count: "exact" })
+          .order("ordered_at", { ascending: false })
+          .range(start, end)
+        if (reportingScope === "real") query = query.eq("is_synthetic", false)
+        if (reportingScope === "synthetic") query = query.eq("is_synthetic", true)
+        return query
+      }).then((rows) =>
+        readRows(rows, isPerformanceOrder, "supplier performance orders"),
+      )
+      const performanceLines = await readAllPages(async (start, end) => {
+        let query = client
+          .from("supplier_purchase_order_lines")
+          .select(
+            "purchase_order_id, quantity_ordered, quantity_received",
+            { count: "exact" },
+          )
+          .order("purchase_order_id")
+          .range(start, end)
+        if (reportingScope === "real") query = query.eq("is_synthetic", false)
+        if (reportingScope === "synthetic") query = query.eq("is_synthetic", true)
+        return query
+      }).then((rows) =>
+        readRows(rows, isPerformanceLine, "supplier performance lines"),
+      )
+      const performanceReceipts = await readAllPages(async (start, end) => {
+        let query = client
+          .from("supplier_receipts")
+          .select("purchase_order_id, received_at", { count: "exact" })
+          .order("received_at")
+          .range(start, end)
+        if (reportingScope === "real") query = query.eq("is_synthetic", false)
+        if (reportingScope === "synthetic") query = query.eq("is_synthetic", true)
+        return query
+      }).then((rows) =>
+        readRows(rows, isPerformanceReceipt, "supplier delivery receipts"),
+      )
+      setSupplierPerformance(
+        summarizeSupplierPerformance(
+          performanceOrders.map((order) => ({
+            id: order.id,
+            supplierId: order.supplier_id,
+            expectedOn: order.expected_on,
+            status: order.status,
+          })),
+          performanceLines.map((line) => ({
+            purchaseOrderId: line.purchase_order_id,
+            quantityOrdered: line.quantity_ordered,
+            quantityReceived: line.quantity_received,
+          })),
+          performanceReceipts.map((receipt) => ({
+            purchaseOrderId: receipt.purchase_order_id,
+            receivedAt: receipt.received_at,
+          })),
+        ),
       )
       if (orderResult.count === null || receiptResult.count === null) {
         throw new Error("Unable to count procurement history.")
@@ -687,7 +907,7 @@ export default function SupplierProcurement({
     } finally {
       setLoading(false)
     }
-  }, [ordersPage, receiptsPage, reportingScope])
+  }, [canManageSimulation, ordersPage, receiptsPage, reportingScope])
 
   useEffect(() => {
     void load().catch((loadError: unknown) => setError(showError(loadError)))
@@ -720,7 +940,11 @@ export default function SupplierProcurement({
   const sourcedProductCount = useMemo(() => {
     const activeSupplierIds = new Set(
       suppliers
-        .filter((supplier) => supplier.verification_status === "active")
+        .filter(
+          (supplier) =>
+            !supplier.is_synthetic &&
+            supplier.verification_status === "active",
+        )
         .map((supplier) => supplier.id),
     )
     return new Set(
@@ -728,6 +952,7 @@ export default function SupplierProcurement({
         .filter(
           (source) =>
             source.source_status === "approved" &&
+              !source.is_synthetic &&
             activeSupplierIds.has(source.supplier_id),
         )
         .map((source) => source.product_id),
@@ -760,6 +985,59 @@ export default function SupplierProcurement({
     } finally {
       setBusy(false)
     }
+  }
+
+  async function createSimulationBatch() {
+    await runAction(async () => {
+      if (!canManageSimulation) {
+        throw new Error(
+          "Administrator access is required for simulation operations.",
+        )
+      }
+      const seed = crypto.randomUUID()
+      const name = `LOXADA Ghost Supplier Demo ${new Date().toISOString()}`
+      const result = await invokeSimulationAdmin({
+        action: "create_batch",
+        seed,
+        batch_name: name,
+      })
+      if (typeof result.batch_id !== "string") {
+        throw new Error("The simulation batch was not created.")
+      }
+      setActiveSimulationBatchId(result.batch_id)
+      setNotice(
+        "An isolated simulation batch is ready; no supplier data has been generated yet.",
+      )
+    })
+  }
+
+  async function seedSimulationSuppliers() {
+    await runAction(async () => {
+      if (!canManageSimulation) {
+        throw new Error(
+          "Administrator access is required for simulation operations.",
+        )
+      }
+      if (!activeSimulationBatchId) {
+        throw new Error("Create or select a running simulation batch first.")
+      }
+      const result = await invokeSimulationAdmin({
+        action: "suppliers",
+        batch_id: activeSimulationBatchId,
+      })
+      if (result.supplier_count !== 6) {
+        throw new Error(
+          "The simulation did not return the expected six suppliers.",
+        )
+      }
+      const productCount =
+        typeof result.sourced_product_count === "number"
+          ? result.sourced_product_count
+          : 0
+      setNotice(
+        `Created or refreshed six simulation-only suppliers and sourcing for ${productCount} active products.`,
+      )
+    })
   }
 
   async function createSupplier(event: FormEvent<HTMLFormElement>) {
@@ -959,6 +1237,17 @@ export default function SupplierProcurement({
       if (!Number.isFinite(unitCost) || unitCost < 0) {
         throw new Error("Enter a valid quoted unit cost in PHP.")
       }
+      if (!selectedSource) {
+        throw new Error("Choose an approved product source.")
+      }
+      if (
+        selectedSource.is_synthetic &&
+        selectedSource.simulation_batch_id !== activeSimulationBatchId
+      ) {
+        throw new Error(
+          "Choose a supplier source from the active simulation batch.",
+        )
+      }
 
       const { error: createError } = await getSupabaseClient().rpc(
         "create_supplier_purchase_order",
@@ -973,6 +1262,10 @@ export default function SupplierProcurement({
           p_unit_cost_php: unitCost,
 
           p_expected_on: orderForm.expectedOn || null,
+
+          p_simulation_batch_id: selectedSource.is_synthetic
+            ? selectedSource.simulation_batch_id
+            : null,
         },
       )
 
@@ -1002,7 +1295,20 @@ export default function SupplierProcurement({
   ) {
     event.preventDefault()
 
-    const form = receiptForm[line.id] ?? { quantity: "", reference: "" }
+    const form = receiptForm[line.id] ?? {
+      quantity: "",
+      reference: "",
+      idempotencyKey: "",
+    }
+
+    if (
+      ordersById.get(line.purchase_order_id)?.is_synthetic &&
+      !window.confirm(
+        "Record a SIMULATION-ONLY receipt? This will increase production variant stock while keeping the movement linked to the selected simulation batch.",
+      )
+    ) {
+      return
+    }
 
     await runAction(async () => {
       const quantity = Number(form.quantity)
@@ -1020,6 +1326,8 @@ export default function SupplierProcurement({
           p_quantity: quantity,
 
           p_delivery_reference: form.reference.trim() || null,
+
+          p_idempotency_key: form.idempotencyKey || crypto.randomUUID(),
         },
       )
 
@@ -1029,10 +1337,14 @@ export default function SupplierProcurement({
       setReceiptForm((current) => ({
         ...current,
 
-        [line.id]: { quantity: "", reference: "" },
+        [line.id]: { quantity: "", reference: "", idempotencyKey: "" },
       }))
 
-      setNotice("Goods receipt recorded and variant stock updated.")
+      setNotice(
+        ordersById.get(line.purchase_order_id)?.is_synthetic
+          ? "Synthetic goods receipt recorded; inventory and reporting retain the simulation batch label."
+          : "Goods receipt recorded and variant stock updated.",
+      )
     })
   }
 
@@ -1048,15 +1360,15 @@ export default function SupplierProcurement({
     <section id="suppliers" className="scroll-mt-24 space-y-6">
       <div>
         <p className="font-mono text-[0.6rem] uppercase tracking-[0.2em] text-black/45">
-          Operational sourcing · actual records only
+          Operational sourcing · real and simulation scopes
         </p>
         <h2 className="mt-1 font-display text-3xl font-black uppercase">
           Suppliers &amp; receiving
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-black/60">
-          Add a verified vendor and assign it to products before creating a
-          purchase order. Receiving an approved order records the delivery and
-          increases variant stock.
+          Real suppliers remain separate from clearly marked simulation-only
+          suppliers. Purchase orders change inventory only when a goods receipt
+          is recorded.
         </p>
       </div>
 
@@ -1076,11 +1388,96 @@ export default function SupplierProcurement({
           {notice}
         </p>
       )}
-      <p className="border border-amber-900/20 bg-amber-50 p-3 text-sm text-amber-950">
-        Verified sourcing: {sourcedProductCount} of {PRODUCTS.length} products.
-        The remaining {PRODUCTS.length - sourcedProductCount} need a real
-        supplier/source; existing variant stock is not proof of physical stock.
-      </p>
+      {canManageSimulation && (
+        <article className="border border-violet-900/20 bg-violet-50/70 p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-violet-950/60">
+                Admin-only · no real vendor contact or payment
+              </p>
+              <h3 className="mt-1 font-display text-xl font-black uppercase">
+                Ghost supplier operations
+              </h3>
+              <p className="mt-2 max-w-3xl text-xs leading-5 text-violet-950/75">
+                Creates batch-tagged demonstration suppliers and sourcing
+                relationships. Purchase orders and receipts are stored as
+                synthetic records. A receipt increases the matching production
+                variant stock, so record only goods you intend to simulate.
+              </p>
+            </div>
+            <span className="w-fit border border-violet-900/25 px-2 py-1 font-mono text-[0.6rem] uppercase text-violet-950">
+              SIMULATION ONLY
+            </span>
+          </div>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="min-w-64 flex-1 space-y-1 text-xs">
+              <span>Active simulation batch</span>
+              <select
+                value={activeSimulationBatchId}
+                onChange={(event) => setActiveSimulationBatchId(event.target.value)}
+                className={inputClass}
+                disabled={busy || simulationBatches.length === 0}
+              >
+                <option value="">No active batch</option>
+                {simulationBatches.map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    {batch.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => void createSimulationBatch()}
+              disabled={busy}
+              className={buttonClass}
+            >
+              Create supplier batch
+            </button>
+            <button
+              type="button"
+              onClick={() => void seedSimulationSuppliers()}
+              disabled={busy || !activeSimulationBatchId}
+              className={buttonClass}
+            >
+              Create / refresh six suppliers
+            </button>
+          </div>
+          {simulationBatches.length > 0 && (
+            <p className="mt-3 font-mono text-[0.6rem] text-violet-950/60">
+              Re-running supplier setup is safe: supplier and source identities
+              are upserted by their stable unique keys.
+            </p>
+          )}
+          {suppliers.some((supplier) => supplier.is_synthetic) && (
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {suppliers
+                .filter((supplier) => supplier.is_synthetic)
+                .map((supplier) => (
+                  <div
+                    key={supplier.id}
+                    className="border border-violet-900/15 bg-white/70 p-3"
+                  >
+                    <p className="font-display text-sm font-bold">
+                      {supplier.legal_name}
+                    </p>
+                    <p className="mt-1 font-mono text-[0.6rem] text-violet-950/65">
+                      {supplier.lead_time_days} day lead ·{" "}
+                      {supplier.supplier_code}
+                    </p>
+                  </div>
+                ))}
+            </div>
+          )}
+        </article>
+      )}
+      {reportingScope !== "synthetic" && (
+        <p className="border border-amber-900/20 bg-amber-50 p-3 text-sm text-amber-950">
+          Real supplier sourcing: {sourcedProductCount} of {PRODUCTS.length}{" "}
+          products covered. Synthetic suppliers are excluded from this count.
+          Existing variant stock is not proof of verified sourcing.
+        </p>
+      )}
       {loading && (
         <p className="font-mono text-xs text-black/55" role="status">
           Loading supplier records…
@@ -1088,6 +1485,7 @@ export default function SupplierProcurement({
       )}
 
       <div className="grid gap-6 xl:grid-cols-2">
+        {reportingScope !== "synthetic" && (
         <article className={panelClass}>
           <h3 className="font-display text-xl font-black uppercase">
             Register a supplier
@@ -1224,7 +1622,7 @@ export default function SupplierProcurement({
             <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
               Registered suppliers ({suppliers.length})
             </h4>
-            {suppliers.map((supplier) => (
+            {suppliers.filter((supplier) => !supplier.is_synthetic).map((supplier) => (
               <div
                 key={supplier.id}
                 className="flex flex-col gap-2 border-b border-black/10 py-3 sm:flex-row sm:items-center"
@@ -1279,7 +1677,9 @@ export default function SupplierProcurement({
             )}
           </div>
         </article>
+        )}
 
+        {reportingScope !== "synthetic" && (
         <article className={panelClass}>
           <h3 className="font-display text-xl font-black uppercase">
             Assign a product source
@@ -1314,7 +1714,7 @@ export default function SupplierProcurement({
                 className={inputClass}
               >
                 <option value="">Select a supplier</option>
-                {suppliers.map((supplier) => (
+                {suppliers.filter((supplier) => !supplier.is_synthetic).map((supplier) => (
                   <option key={supplier.id} value={supplier.id}>
                     {supplier.supplier_code} — {supplier.legal_name}
                   </option>
@@ -1537,7 +1937,103 @@ export default function SupplierProcurement({
             )}
           </div>
         </article>
+        )}
       </div>
+
+      <article className={panelClass}>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono text-[0.6rem] uppercase tracking-[0.16em] text-black/45">
+              Calculated from stored purchase orders and goods receipts
+            </p>
+            <h3 className="mt-1 font-display text-xl font-black uppercase">
+              Supplier delivery performance
+            </h3>
+          </div>
+          <p className="font-mono text-[0.6rem] text-black/50">
+            {reportingScope === "combined"
+              ? "Combined scope"
+              : reportingScope === "synthetic"
+                ? "Synthetic scope"
+                : "Real scope"}
+          </p>
+        </div>
+        {supplierPerformance.length ? (
+          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {[...supplierPerformance]
+              .sort(
+                (left, right) =>
+                  right.receivedUnits - left.receivedUnits ||
+                  right.orderCount - left.orderCount,
+              )
+              .map((performance) => {
+                const supplier = suppliersById.get(performance.supplierId)
+                if (!supplier) return null
+                const receivedShare =
+                  performance.orderedUnits > 0
+                    ? Math.min(
+                        100,
+                        (performance.receivedUnits /
+                          performance.orderedUnits) *
+                          100,
+                      )
+                    : 0
+                const onTimeShare =
+                  performance.datedDeliveryCount > 0
+                    ? (performance.onTimeOrders /
+                        performance.datedDeliveryCount) *
+                      100
+                    : null
+                return (
+                  <div
+                    key={performance.supplierId}
+                    className="border border-black/10 p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-display font-bold">
+                        {supplier.legal_name}
+                      </p>
+                      {supplier.is_synthetic && (
+                        <span className="shrink-0 border border-violet-800/25 px-1.5 py-0.5 font-mono text-[0.55rem] uppercase text-violet-900">
+                          Synthetic
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-3 flex justify-between font-mono text-[0.6rem] text-black/55">
+                      <span>
+                        Received {performance.receivedUnits.toLocaleString()} /{" "}
+                        {performance.orderedUnits.toLocaleString()} units
+                      </span>
+                      <span>{receivedShare.toFixed(0)}%</span>
+                    </div>
+                    <div
+                      className="mt-1 h-2 bg-black/10"
+                      role="img"
+                      aria-label={`${supplier.legal_name}: ${performance.receivedUnits} received of ${performance.orderedUnits} ordered units`}
+                    >
+                      <div
+                        className="h-full bg-black transition-[width] duration-500"
+                        style={{ width: `${receivedShare}%` }}
+                      />
+                    </div>
+                    <p className="mt-3 font-mono text-[0.6rem] leading-5 text-black/55">
+                      {performance.orderCount} PO(s) ·{" "}
+                      {performance.completedOrders} fully received · on time{" "}
+                      {onTimeShare === null
+                        ? "not measurable (no due dates)"
+                        : `${onTimeShare.toFixed(0)}% of ${performance.datedDeliveryCount} due-dated completed PO(s)`}
+                    </p>
+                  </div>
+                )
+              })}
+          </div>
+        ) : (
+          <p className="mt-4 border border-dashed border-black/15 p-4 font-mono text-xs text-black/55">
+            No procurement records in this reporting scope yet. Delivery
+            performance will appear only after stored orders and receipts exist.
+          </p>
+        )}
+      </article>
 
       <article className={panelClass}>
         <h3 className="font-display text-xl font-black uppercase">
@@ -1547,6 +2043,7 @@ export default function SupplierProcurement({
           Orders can use only approved suppliers and product sources with
           reviewed authorization evidence. Print-on-demand suppliers are
           recorded as sources, but they do not create stocked purchase orders.
+          Synthetic sources are available only in the selected running batch.
         </p>
         <form
           onSubmit={(event) => void createPurchaseOrder(event)}
@@ -1581,6 +2078,13 @@ export default function SupplierProcurement({
                   (source) =>
                     source.source_status === "approved" &&
                     source.sourcing_method !== "print_on_demand" &&
+                    (reportingScope === "synthetic"
+                      ? source.is_synthetic &&
+                        source.simulation_batch_id === activeSimulationBatchId
+                      : reportingScope === "real"
+                        ? !source.is_synthetic
+                        : !source.is_synthetic ||
+                          source.simulation_batch_id === activeSimulationBatchId) &&
                     suppliersById.get(source.supplier_id)
                       ?.verification_status === "active",
                 )
@@ -1590,6 +2094,7 @@ export default function SupplierProcurement({
                     {PRODUCTS.find((p) => p.id === source.product_id)?.name ??
                       `Product #${source.product_id}`}{" "}
                     · {suppliersById.get(source.supplier_id)?.supplier_code}
+                    {source.is_synthetic ? " · SIMULATION ONLY" : ""}
                   </option>
                 ))}
             </select>
@@ -1721,6 +2226,8 @@ export default function SupplierProcurement({
                     quantity: "",
 
                     reference: "",
+
+                    idempotencyKey: "",
                   }
 
                   return (
@@ -1731,6 +2238,11 @@ export default function SupplierProcurement({
                       <td className="px-3 py-3">
                         <p className="font-display font-bold">
                           {order.purchase_order_number}
+                          {order.is_synthetic && (
+                            <span className="ml-2 inline-flex border border-violet-800/25 px-1.5 py-0.5 align-middle font-mono text-[0.55rem] uppercase text-violet-900">
+                              Synthetic
+                            </span>
+                          )}
                         </p>
                         <p className="font-mono text-[0.65rem] text-black/55">
                           {supplier?.legal_name ?? "Unknown supplier"} ·{" "}
@@ -1755,7 +2267,15 @@ export default function SupplierProcurement({
                       <td className="px-3 py-3">
                         {outstanding > 0 &&
                         (order.status === "ordered" ||
-                          order.status === "partially_received") ? (
+                          order.status === "partially_received") &&
+                        (!order.is_synthetic ||
+                          (canManageSimulation &&
+                            order.simulation_batch_id ===
+                              activeSimulationBatchId &&
+                            simulationBatches.some(
+                              (batch) =>
+                                batch.id === order.simulation_batch_id,
+                            ))) ? (
                           <form
                             onSubmit={(event) =>
                               void receivePurchaseOrderLine(line, event)
@@ -1784,6 +2304,8 @@ export default function SupplierProcurement({
                                     ...form,
 
                                     quantity: event.target.value,
+
+                                    idempotencyKey: crypto.randomUUID(),
                                   },
                                 }))
                               }
@@ -1806,6 +2328,8 @@ export default function SupplierProcurement({
                                     ...form,
 
                                     reference: event.target.value,
+
+                                    idempotencyKey: crypto.randomUUID(),
                                   },
                                 }))
                               }
@@ -1875,6 +2399,16 @@ export default function SupplierProcurement({
               <div key={receipt.id} className="border border-black/10 p-3">
                 <p className="font-display font-bold">
                   {receipt.receipt_number}
+                  {receipt.is_synthetic && (
+                    <span className="ml-2 inline-flex border border-violet-800/25 px-1.5 py-0.5 align-middle font-mono text-[0.55rem] uppercase text-violet-900">
+                      Synthetic
+                    </span>
+                  )}
+                  {receipt.is_synthetic && (
+                    <span className="ml-2 inline-flex border border-violet-800/25 px-1.5 py-0.5 align-middle font-mono text-[0.55rem] uppercase text-violet-900">
+                      Synthetic
+                    </span>
+                  )}
                 </p>
                 <p className="font-mono text-[0.65rem] text-black/55">
                   {receiptOrderNumbers[receipt.purchase_order_id] ??

@@ -119,7 +119,7 @@ async function createBatch(
 ) {
   const response = await supabaseRequest(
     config,
-    "/rest/v1/simulation_batches",
+    "/rest/v1/simulation_batches?on_conflict=name,seed",
     {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=representation" },
@@ -131,9 +131,10 @@ async function createBatch(
         status: "running",
         started_at: new Date().toISOString(),
         metadata: {
-          customer_count: 360,
+          activity_mode: "supplier_workflow_demo",
+          customer_count: 0,
           supplier_count: 6,
-          order_count: 2400,
+          order_count: 0,
           reporting_period: "2024-01-01/2026-12-12",
         },
       }),
@@ -166,7 +167,7 @@ async function generateSuppliers(
   const suppliers = [
     {
       supplier_code: `SIM-${batchId.slice(0, 8)}-NLA`,
-      legal_name: "North Luzon Apparel Co.",
+      legal_name: "SIMULATION ONLY - North Luzon Apparel",
       country: "Philippines",
       contact_name: "Simulated Apparel Manager",
       contact_email: `apparel@${batchId.slice(0, 8)}.synthetic.invalid`,
@@ -179,7 +180,7 @@ async function generateSuppliers(
     },
     {
       supplier_code: `SIM-${batchId.slice(0, 8)}-CCG`,
-      legal_name: "Cebu Custom Garments",
+      legal_name: "SIMULATION ONLY - Cebu Custom Garments",
       country: "Philippines",
       contact_name: "Simulated Garments Manager",
       contact_email: `garments@${batchId.slice(0, 8)}.synthetic.invalid`,
@@ -192,7 +193,7 @@ async function generateSuppliers(
     },
     {
       supplier_code: `SIM-${batchId.slice(0, 8)}-SFW`,
-      legal_name: "Shogun Figure Works",
+      legal_name: "SIMULATION ONLY - Shogun Figure Works",
       country: "Japan",
       contact_name: "Simulated Figurine Manager",
       contact_email: `figures@${batchId.slice(0, 8)}.synthetic.invalid`,
@@ -205,7 +206,7 @@ async function generateSuppliers(
     },
     {
       supplier_code: `SIM-${batchId.slice(0, 8)}-MLC`,
-      legal_name: "Manila Licensed Collectibles",
+      legal_name: "SIMULATION ONLY - Manila Collectibles",
       country: "Philippines",
       contact_name: "Simulated Collectibles Manager",
       contact_email: `collectibles@${batchId.slice(0, 8)}.synthetic.invalid`,
@@ -218,7 +219,7 @@ async function generateSuppliers(
     },
     {
       supplier_code: `SIM-${batchId.slice(0, 8)}-KPH`,
-      legal_name: "Kawaii Print and Home Lab",
+      legal_name: "SIMULATION ONLY - Kawaii Print and Home Lab",
       country: "Philippines",
       contact_name: "Simulated Print Manager",
       contact_email: `print@${batchId.slice(0, 8)}.synthetic.invalid`,
@@ -231,7 +232,7 @@ async function generateSuppliers(
     },
     {
       supplier_code: `SIM-${batchId.slice(0, 8)}-PAD`,
-      legal_name: "Pacific Anime Distribution",
+      legal_name: "SIMULATION ONLY - Pacific Anime Distribution",
       country: "Philippines",
       contact_name: "Simulated Distribution Manager",
       contact_email: `distribution@${batchId.slice(0, 8)}.synthetic.invalid`,
@@ -246,10 +247,10 @@ async function generateSuppliers(
 
   const response = await supabaseRequest(
     config,
-    "/rest/v1/supplier_registry",
+    "/rest/v1/supplier_registry?on_conflict=supplier_code",
     {
       method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify(suppliers),
     },
   )
@@ -353,7 +354,9 @@ async function generateSources(
                     ? 14
                     : 9,
         source_status: "approved",
-        notes: "Synthetic sourcing relationship.",
+        authorization_reference:
+          `SIMULATION-NOT-LEGAL-EVIDENCE-${batchId.slice(0, 8)}-${product.slug}`,
+        notes: "Simulation-only sourcing relationship; not a real supplier authorization.",
         is_synthetic: true,
         simulation_batch_id: batchId,
       })
@@ -362,7 +365,7 @@ async function generateSources(
 
   const response = await supabaseRequest(
     config,
-    "/rest/v1/product_supplier_sources",
+    "/rest/v1/product_supplier_sources?on_conflict=supplier_id,product_id,sourcing_method",
     {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
