@@ -404,6 +404,8 @@ body {
 .card-face  { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .card-back  { transform: rotateY(180deg); }
 
+.product-card-mobile-controls { display: none; }
+
 @media (hover: none), (pointer: coarse) {
   .product-card-inner {
     height: auto !important;
