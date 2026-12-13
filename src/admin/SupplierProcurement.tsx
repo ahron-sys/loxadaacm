@@ -15,42 +15,58 @@ type SourceStatus = "pending_verification" | "approved" | "inactive"
 type SourcingMethod = "wholesale" | "custom_manufacturing" | "print_on_demand"
 
 type PurchaseOrderStatus = "draft" | "ordered" | "partially_received" | "received" | "cancelled"
+
 type ReportingScope = "combined" | "real" | "synthetic"
 
 const HISTORY_PAGE_SIZE = 25
+
 const QUERY_PAGE_SIZE = 500
 
 interface SimulationBatch {
   id: string
+
   name: string
+
   status: "running"
 }
 
 interface SupplierPerformance {
   supplierId: string
+
   orderCount: number
+
   orderedUnits: number
+
   receivedUnits: number
+
   completedOrders: number
+
   onTimeOrders: number
+
   datedDeliveryCount: number
 }
 
 interface PerformanceOrder {
   id: string
+
   supplier_id: string
+
   expected_on: string | null
+
   status: PurchaseOrderStatus
 }
 
 interface PerformanceLine {
   purchase_order_id: string
+
   quantity_ordered: number
+
   quantity_received: number
 }
 
 interface PerformanceReceipt {
   purchase_order_id: string
+
   received_at: string
 }
 
@@ -166,6 +182,7 @@ interface SupplierReceipt {
 
 interface PurchaseOrderReference {
   id: string
+
   purchase_order_number: string
 }
 
@@ -179,6 +196,7 @@ interface SupplierReceiptLine {
 
 interface SourcingMethodOption {
   value: SourcingMethod
+
   label: string
 }
 
@@ -406,22 +424,32 @@ function readRows<T>(
 async function readAllPages<T>(
   readPage: (
     start: number,
+
     end: number,
   ) => Promise<{
     data: T[] | null
+
     count: number | null
+
     error: { message: string } | null
   }>,
 ): Promise<T[]> {
   const rows: T[] = []
+
   for (let offset = 0; ; offset += QUERY_PAGE_SIZE) {
     const page = await readPage(offset, offset + QUERY_PAGE_SIZE - 1)
+
     if (page.error) throw page.error
+
     if (page.count === null)
       throw new Error("Unable to count procurement records.")
+
     const pageRows = page.data ?? []
+
     rows.push(...pageRows)
+
     if (offset + pageRows.length >= page.count) return rows
+
     if (pageRows.length === 0) {
       throw new Error("Procurement pagination stopped before all rows loaded.")
     }
@@ -435,15 +463,17 @@ function showError(error: unknown): string {
 async function invokeSimulationAdmin(body: Record<string, unknown>) {
   const { data, error } = await getSupabaseClient().functions.invoke(
     "simulation-admin",
+
     { body },
   )
 
   if (error) {
-    const context =
-      isRecord(error) && "context" in error ? error.context : null
+    const context = isRecord(error) && "context" in error ? error.context : null
+
     if (context instanceof Response) {
       try {
         const detail: unknown = await context.json()
+
         if (isRecord(detail) && typeof detail.error === "string") {
           throw new Error(detail.error)
         }
@@ -456,12 +486,14 @@ async function invokeSimulationAdmin(body: Record<string, unknown>) {
         }
       }
     }
+
     throw error
   }
 
   if (!isRecord(data)) {
     throw new Error("The simulation operation returned an invalid response.")
   }
+
   return data
 }
 
@@ -479,21 +511,33 @@ function labelSourcingMethod(method: SourcingMethod) {
 
 function HistoryPagination({
   page,
+
   pageSize,
+
   totalCount,
+
   label,
+
   loading,
+
   onPageChange,
 }: {
   page: number
+
   pageSize: number
+
   totalCount: number
+
   label: string
+
   loading: boolean
+
   onPageChange: (page: number) => void
 }) {
   const pageCount = Math.ceil(totalCount / pageSize)
+
   const firstRecord = totalCount === 0 ? 0 : page * pageSize + 1
+
   const lastRecord = Math.min((page + 1) * pageSize, totalCount)
 
   return (
@@ -529,25 +573,30 @@ function HistoryPagination({
 
 export default function SupplierProcurement({
   reportingScope = "combined",
+
   canManageSimulation = false,
 }: {
   reportingScope?: ReportingScope
+
   canManageSimulation?: boolean
 }) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
 
   const [sources, setSources] = useState<SupplierSource[]>([])
 
-  const [simulationBatches, setSimulationBatches] = useState<SimulationBatch[]>([])
+  const [simulationBatches, setSimulationBatches] = useState<SimulationBatch[]>(
+    [],
+  )
 
   const [activeSimulationBatchId, setActiveSimulationBatchId] = useState("")
 
-  const [supplierPerformance, setSupplierPerformance] = useState<
-    SupplierPerformance[]
-  >([])
+  const [supplierPerformance, setSupplierPerformance] =
+    useState<SupplierPerformance[]>([])
 
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
+
   const [ordersPage, setOrdersPage] = useState(0)
+
   const [ordersCount, setOrdersCount] = useState(0)
 
   const [orderLines, setOrderLines] = useState<PurchaseOrderLine[]>([])
@@ -555,8 +604,11 @@ export default function SupplierProcurement({
   const [variants, setVariants] = useState<ProductVariant[]>([])
 
   const [receipts, setReceipts] = useState<SupplierReceipt[]>([])
+
   const [receiptsPage, setReceiptsPage] = useState(0)
+
   const [receiptsCount, setReceiptsCount] = useState(0)
+
   const [receiptOrderNumbers, setReceiptOrderNumbers] =
     useState<Record<string, string>>({})
 
@@ -618,7 +670,9 @@ export default function SupplierProcurement({
 
   const [receiptForm, setReceiptForm] = useState<Record<string, {
     quantity: string
+
     reference: string
+
     idempotencyKey: string
   }>>({})
 
@@ -632,208 +686,329 @@ export default function SupplierProcurement({
 
       const [
         supplierData,
+
         sourceData,
+
         orderResult,
+
         variantData,
+
         receiptResult,
       ] = await Promise.all([
         readAllPages(async (start, end) =>
           (() => {
             let query = client
-            .from("supplier_registry")
-            .select("*", { count: "exact" })
-            .order("legal_name")
-            .order("id")
-            .range(start, end)
+
+              .from("supplier_registry")
+
+              .select("*", { count: "exact" })
+
+              .order("legal_name")
+
+              .order("id")
+
+              .range(start, end)
+
             if (reportingScope === "real")
               query = query.eq("is_synthetic", false)
+
             if (reportingScope === "synthetic")
               query = query.eq("is_synthetic", true)
+
             return query
           })(),
         ),
+
         readAllPages(async (start, end) =>
           (() => {
             let query = client
-            .from("product_supplier_sources")
-            .select("*", { count: "exact" })
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .range(start, end)
+
+              .from("product_supplier_sources")
+
+              .select("*", { count: "exact" })
+
+              .order("created_at", { ascending: false })
+
+              .order("id", { ascending: false })
+
+              .range(start, end)
+
             if (reportingScope === "real")
               query = query.eq("is_synthetic", false)
+
             if (reportingScope === "synthetic")
               query = query.eq("is_synthetic", true)
+
             return query
           })(),
         ),
+
         (() => {
           let query = client
-          .from("supplier_purchase_orders")
-          .select("*", { count: "exact" })
-          .order("ordered_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(
-            ordersPage * HISTORY_PAGE_SIZE,
-            (ordersPage + 1) * HISTORY_PAGE_SIZE - 1,
-          )
-          if (reportingScope === "real")
-            query = query.eq("is_synthetic", false)
+
+            .from("supplier_purchase_orders")
+
+            .select("*", { count: "exact" })
+
+            .order("ordered_at", { ascending: false })
+
+            .order("id", { ascending: false })
+
+            .range(
+              ordersPage * HISTORY_PAGE_SIZE,
+
+              (ordersPage + 1) * HISTORY_PAGE_SIZE - 1,
+            )
+
+          if (reportingScope === "real") query = query.eq("is_synthetic", false)
+
           if (reportingScope === "synthetic")
             query = query.eq("is_synthetic", true)
+
           return query
         })(),
+
         readAllPages(async (start, end) =>
           client
+
             .from("product_variants")
+
             .select("id, product_id, size, stock", { count: "exact" })
+
             .order("product_id")
+
             .order("id")
+
             .range(start, end),
         ),
+
         (() => {
           let query = client
+
             .from("supplier_receipts")
+
             .select("*", { count: "exact" })
+
             .order("received_at", { ascending: false })
+
             .order("id", { ascending: false })
+
             .range(
               receiptsPage * HISTORY_PAGE_SIZE,
+
               (receiptsPage + 1) * HISTORY_PAGE_SIZE - 1,
             )
-          if (reportingScope === "real")
-            query = query.eq("is_synthetic", false)
+
+          if (reportingScope === "real") query = query.eq("is_synthetic", false)
+
           if (reportingScope === "synthetic")
             query = query.eq("is_synthetic", true)
+
           return query
         })(),
       ])
 
       if (orderResult.error) throw orderResult.error
+
       if (receiptResult.error) throw receiptResult.error
 
       if (canManageSimulation) {
         const { data, error: batchError } = await client
+
           .from("simulation_batches")
+
           .select("id, name, status")
+
           .eq("status", "running")
+
           .order("started_at", { ascending: false })
+
         if (batchError) throw batchError
-        const batches = readRows(data, isSimulationBatch, "running simulation batches")
+
+        const batches = readRows(
+          data,
+          isSimulationBatch,
+          "running simulation batches",
+        )
+
         setSimulationBatches(batches)
+
         setActiveSimulationBatchId((current) =>
           batches.some((batch) => batch.id === current)
             ? current
-            : batches[0]?.id ?? "",
+            : (batches[0]?.id ?? ""),
         )
       } else {
         setSimulationBatches([])
+
         setActiveSimulationBatchId("")
       }
 
       const orderRows = readRows(
         orderResult.data,
+
         isPurchaseOrder,
+
         "purchase orders",
       )
+
       const receiptRows = readRows(
         receiptResult.data,
+
         isSupplierReceipt,
+
         "receipts",
       )
+
       const performanceOrders = await readAllPages(async (start, end) => {
         let query = client
+
           .from("supplier_purchase_orders")
+
           .select("id, supplier_id, expected_on, status", { count: "exact" })
+
           .order("ordered_at", { ascending: false })
+
           .range(start, end)
+
         if (reportingScope === "real") query = query.eq("is_synthetic", false)
-        if (reportingScope === "synthetic") query = query.eq("is_synthetic", true)
+
+        if (reportingScope === "synthetic")
+          query = query.eq("is_synthetic", true)
+
         return query
       }).then((rows) =>
         readRows(rows, isPerformanceOrder, "supplier performance orders"),
       )
+
       const performanceLines = await readAllPages(async (start, end) => {
         let query = client
+
           .from("supplier_purchase_order_lines")
+
           .select(
             "purchase_order_id, quantity_ordered, quantity_received",
+
             { count: "exact" },
           )
+
           .order("purchase_order_id")
+
           .range(start, end)
+
         if (reportingScope === "real") query = query.eq("is_synthetic", false)
-        if (reportingScope === "synthetic") query = query.eq("is_synthetic", true)
+
+        if (reportingScope === "synthetic")
+          query = query.eq("is_synthetic", true)
+
         return query
       }).then((rows) =>
         readRows(rows, isPerformanceLine, "supplier performance lines"),
       )
+
       const performanceReceipts = await readAllPages(async (start, end) => {
         let query = client
+
           .from("supplier_receipts")
+
           .select("purchase_order_id, received_at", { count: "exact" })
+
           .order("received_at")
+
           .range(start, end)
+
         if (reportingScope === "real") query = query.eq("is_synthetic", false)
-        if (reportingScope === "synthetic") query = query.eq("is_synthetic", true)
+
+        if (reportingScope === "synthetic")
+          query = query.eq("is_synthetic", true)
+
         return query
       }).then((rows) =>
         readRows(rows, isPerformanceReceipt, "supplier delivery receipts"),
       )
+
       setSupplierPerformance(
         summarizeSupplierPerformance(
           performanceOrders.map((order) => ({
             id: order.id,
+
             supplierId: order.supplier_id,
+
             expectedOn: order.expected_on,
+
             status: order.status,
           })),
+
           performanceLines.map((line) => ({
             purchaseOrderId: line.purchase_order_id,
+
             quantityOrdered: line.quantity_ordered,
+
             quantityReceived: line.quantity_received,
           })),
+
           performanceReceipts.map((receipt) => ({
             purchaseOrderId: receipt.purchase_order_id,
+
             receivedAt: receipt.received_at,
           })),
         ),
       )
+
       if (orderResult.count === null || receiptResult.count === null) {
         throw new Error("Unable to count procurement history.")
       }
 
       setOrdersCount(orderResult.count)
+
       setReceiptsCount(receiptResult.count)
+
       const lastOrdersPage = Math.max(
         0,
+
         Math.ceil(orderResult.count / HISTORY_PAGE_SIZE) - 1,
       )
+
       const lastReceiptsPage = Math.max(
         0,
+
         Math.ceil(receiptResult.count / HISTORY_PAGE_SIZE) - 1,
       )
+
       if (ordersPage > lastOrdersPage || receiptsPage > lastReceiptsPage) {
         setOrders([])
+
         setOrderLines([])
+
         setReceipts([])
+
         setReceiptLines([])
+
         setOrdersPage(Math.min(ordersPage, lastOrdersPage))
+
         setReceiptsPage(Math.min(receiptsPage, lastReceiptsPage))
+
         return
       }
 
       const orderLineData = orderRows.length
         ? await readAllPages(async (start, end) =>
             client
+
               .from("supplier_purchase_order_lines")
+
               .select("*", { count: "exact" })
+
               .in(
                 "purchase_order_id",
+
                 orderRows.map((order) => order.id),
               )
+
               .order("created_at", { ascending: false })
+
               .order("id", { ascending: false })
+
               .range(start, end),
           )
         : []
@@ -841,39 +1016,59 @@ export default function SupplierProcurement({
       const receiptLineData = receiptRows.length
         ? await readAllPages(async (start, end) =>
             client
+
               .from("supplier_receipt_lines")
+
               .select("receipt_id, purchase_order_line_id, quantity_received", {
                 count: "exact",
               })
+
               .in(
                 "receipt_id",
+
                 receiptRows.map((receipt) => receipt.id),
               )
+
               .order("receipt_id")
+
               .order("purchase_order_line_id")
+
               .range(start, end),
           )
         : []
+
       const knownOrderNumbers = new Map(
         orderRows.map((order) => [order.id, order.purchase_order_number]),
       )
+
       const missingOrderIds = [
         ...new Set(
           receiptRows
+
             .map((receipt) => receipt.purchase_order_id)
+
             .filter((id) => !knownOrderNumbers.has(id)),
         ),
       ]
+
       let linkedOrderNumbers = new Map(knownOrderNumbers)
+
       if (missingOrderIds.length) {
         const { data, error: linkedOrdersError } = await client
+
           .from("supplier_purchase_orders")
+
           .select("id, purchase_order_number")
+
           .in("id", missingOrderIds)
+
         if (linkedOrdersError) throw linkedOrdersError
+
         for (const order of readRows(
           data,
+
           isPurchaseOrderReference,
+
           "receipt purchase-order references",
         )) {
           linkedOrderNumbers.set(order.id, order.purchase_order_number)
@@ -893,6 +1088,7 @@ export default function SupplierProcurement({
       setVariants(readRows(variantData, isProductVariant, "product variants"))
 
       setReceipts(receiptRows)
+
       setReceiptOrderNumbers(Object.fromEntries(linkedOrderNumbers))
 
       setReceiptLines(
@@ -940,27 +1136,37 @@ export default function SupplierProcurement({
   const sourcedProductCount = useMemo(() => {
     const activeSupplierIds = new Set(
       suppliers
+
         .filter(
           (supplier) =>
-            !supplier.is_synthetic &&
-            supplier.verification_status === "active",
+            !supplier.is_synthetic && supplier.verification_status === "active",
         )
+
         .map((supplier) => supplier.id),
     )
+
     return new Set(
       sources
+
         .filter(
           (source) =>
             source.source_status === "approved" &&
-              !source.is_synthetic &&
+            !source.is_synthetic &&
             activeSupplierIds.has(source.supplier_id),
         )
+
         .map((source) => source.product_id),
     ).size
   }, [sources, suppliers])
 
   const selectedSource = sources.find(
     (source) => source.id === orderForm.sourceId,
+  )
+
+  const realSuppliers = suppliers.filter((supplier) => !supplier.is_synthetic)
+
+  const syntheticSuppliers = suppliers.filter(
+    (supplier) => supplier.is_synthetic,
   )
 
   const availableVariants = selectedSource
@@ -994,17 +1200,25 @@ export default function SupplierProcurement({
           "Administrator access is required for simulation operations.",
         )
       }
+
       const seed = crypto.randomUUID()
+
       const name = `LOXADA Ghost Supplier Demo ${new Date().toISOString()}`
+
       const result = await invokeSimulationAdmin({
         action: "create_batch",
+
         seed,
+
         batch_name: name,
       })
+
       if (typeof result.batch_id !== "string") {
         throw new Error("The simulation batch was not created.")
       }
+
       setActiveSimulationBatchId(result.batch_id)
+
       setNotice(
         "An isolated simulation batch is ready; no supplier data has been generated yet.",
       )
@@ -1018,22 +1232,28 @@ export default function SupplierProcurement({
           "Administrator access is required for simulation operations.",
         )
       }
+
       if (!activeSimulationBatchId) {
         throw new Error("Create or select a running simulation batch first.")
       }
+
       const result = await invokeSimulationAdmin({
         action: "suppliers",
+
         batch_id: activeSimulationBatchId,
       })
+
       if (result.supplier_count !== 6) {
         throw new Error(
           "The simulation did not return the expected six suppliers.",
         )
       }
+
       const productCount =
         typeof result.sourced_product_count === "number"
           ? result.sourced_product_count
           : 0
+
       setNotice(
         `Created or refreshed six simulation-only suppliers and sourcing for ${productCount} active products.`,
       )
@@ -1237,9 +1457,11 @@ export default function SupplierProcurement({
       if (!Number.isFinite(unitCost) || unitCost < 0) {
         throw new Error("Enter a valid quoted unit cost in PHP.")
       }
+
       if (!selectedSource) {
         throw new Error("Choose an approved product source.")
       }
+
       if (
         selectedSource.is_synthetic &&
         selectedSource.simulation_batch_id !== activeSimulationBatchId
@@ -1270,6 +1492,7 @@ export default function SupplierProcurement({
       )
 
       if (createError) throw createError
+
       setOrdersPage(0)
 
       setOrderForm({
@@ -1297,7 +1520,9 @@ export default function SupplierProcurement({
 
     const form = receiptForm[line.id] ?? {
       quantity: "",
+
       reference: "",
+
       idempotencyKey: "",
     }
 
@@ -1332,6 +1557,7 @@ export default function SupplierProcurement({
       )
 
       if (receiveError) throw receiveError
+
       setReceiptsPage(0)
 
       setReceiptForm((current) => ({
@@ -1414,7 +1640,9 @@ export default function SupplierProcurement({
               <span>Active simulation batch</span>
               <select
                 value={activeSimulationBatchId}
-                onChange={(event) => setActiveSimulationBatchId(event.target.value)}
+                onChange={(event) =>
+                  setActiveSimulationBatchId(event.target.value)
+                }
                 className={inputClass}
                 disabled={busy || simulationBatches.length === 0}
               >
@@ -1449,26 +1677,45 @@ export default function SupplierProcurement({
               are upserted by their stable unique keys.
             </p>
           )}
-          {suppliers.some((supplier) => supplier.is_synthetic) && (
-            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {suppliers
-                .filter((supplier) => supplier.is_synthetic)
-                .map((supplier) => (
-                  <div
-                    key={supplier.id}
-                    className="border border-violet-900/15 bg-white/70 p-3"
-                  >
-                    <p className="font-display text-sm font-bold">
-                      {supplier.legal_name}
-                    </p>
-                    <p className="mt-1 font-mono text-[0.6rem] text-violet-950/65">
-                      {supplier.lead_time_days} day lead ·{" "}
-                      {supplier.supplier_code}
-                    </p>
-                  </div>
-                ))}
-            </div>
-          )}
+        </article>
+      )}
+      {reportingScope === "real" && (
+        <p
+          className="border border-violet-900/20 bg-violet-50 p-3 text-sm text-violet-950"
+          role="status"
+        >
+          Real scope hides simulation suppliers. Switch to Combined or Synthetic
+          to view them.
+        </p>
+      )}
+      {reportingScope !== "real" && syntheticSuppliers.length > 0 && (
+        <article className="border border-violet-900/20 bg-violet-50/70 p-5 sm:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-display text-xl font-black uppercase">
+              Simulation suppliers
+            </h3>
+            <span className="font-mono text-[0.6rem] uppercase tracking-wider text-violet-950/65">
+              {syntheticSuppliers.length} synthetic
+            </span>
+          </div>
+          <p className="mb-4 mt-1 text-xs text-violet-950/70">
+            These batch-tagged suppliers are simulated and are not real vendors.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {syntheticSuppliers.map((supplier) => (
+              <div
+                key={supplier.id}
+                className="border border-violet-900/15 bg-white/70 p-3"
+              >
+                <p className="font-display text-sm font-bold">
+                  {supplier.legal_name}
+                </p>
+                <p className="mt-1 font-mono text-[0.6rem] text-violet-950/65">
+                  {supplier.lead_time_days} day lead · {supplier.supplier_code}
+                </p>
+              </div>
+            ))}
+          </div>
         </article>
       )}
       {reportingScope !== "synthetic" && (
@@ -1486,440 +1733,182 @@ export default function SupplierProcurement({
 
       <div className="grid gap-6 xl:grid-cols-2">
         {reportingScope !== "synthetic" && (
-        <article className={panelClass}>
-          <h3 className="font-display text-xl font-black uppercase">
-            Register a supplier
-          </h3>
-          <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
-            New vendors start pending. Verify contact details and commercial
-            terms before activating them.
-          </p>
-          <form
-            onSubmit={(event) => void createSupplier(event)}
-            className="space-y-3"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-xs">
-                <span>Supplier code</span>
-                <input
-                  required
-                  value={supplierForm.supplierCode}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      supplierCode: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={32}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Legal / trading name</span>
-                <input
-                  required
-                  value={supplierForm.legalName}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      legalName: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={160}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Country</span>
-                <input
-                  required
-                  value={supplierForm.country}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      country: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={80}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Lead time (days)</span>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  step="1"
-                  value={supplierForm.leadTimeDays}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      leadTimeDays: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Contact name</span>
-                <input
-                  value={supplierForm.contactName}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      contactName: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={120}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Contact email</span>
-                <input
-                  type="email"
-                  value={supplierForm.contactEmail}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      contactEmail: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={254}
-                />
-              </label>
-              <label className="space-y-1 text-xs sm:col-span-2">
-                <span>Contact phone</span>
-                <input
-                  type="tel"
-                  value={supplierForm.contactPhone}
-                  onChange={(event) =>
-                    setSupplierForm((current) => ({
-                      ...current,
-
-                      contactPhone: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={40}
-                />
-              </label>
-            </div>
-            <button type="submit" disabled={busy} className={buttonClass}>
-              Save supplier
-            </button>
-          </form>
-
-          <div className="mt-5 space-y-2 border-t border-black/10 pt-4">
-            <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
-              Registered suppliers ({suppliers.length})
-            </h4>
-            {suppliers.filter((supplier) => !supplier.is_synthetic).map((supplier) => (
-              <div
-                key={supplier.id}
-                className="flex flex-col gap-2 border-b border-black/10 py-3 sm:flex-row sm:items-center"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="font-display font-bold">
-                    {supplier.legal_name}
-                  </p>
-                  <p className="font-mono text-[0.65rem] text-black/50">
-                    {supplier.supplier_code} · {supplier.country} ·{" "}
-                    {supplier.lead_time_days}d lead
-                    {supplier.contact_email
-                      ? ` · ${supplier.contact_email}`
-                      : ""}
-                  </p>
-                </div>
-                <span className="font-mono text-[0.6rem] uppercase">
-                  {supplier.verification_status.replace(/_/g, " ")}
-                </span>
-                {supplier.verification_status !== "active" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void updateSupplierStatus(supplier, "active")
-                    }
-                    className={buttonClass}
-                  >
-                    {supplier.verification_status === "inactive"
-                      ? "Reactivate after review"
-                      : "Mark verified"}
-                  </button>
-                )}
-                {supplier.verification_status === "active" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void updateSupplierStatus(supplier, "inactive")
-                    }
-                    className={buttonClass}
-                  >
-                    Deactivate
-                  </button>
-                )}
-              </div>
-            ))}
-            {!suppliers.length && !loading && (
-              <p className="py-2 text-xs text-black/55">
-                No operational suppliers are registered.
-              </p>
-            )}
-          </div>
-        </article>
-        )}
-
-        {reportingScope !== "synthetic" && (
-        <article className={panelClass}>
-          <h3 className="font-display text-xl font-black uppercase">
-            Assign a product source
-          </h3>
-          <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
-            Set sourcing method per product. Assignments require verification
-            before they can be used for procurement.
-          </p>
-          <p className="mb-4 border-l-2 border-black/25 pl-3 text-xs leading-5 text-black/60">
-            Mixed-model starting guide: apparel can be custom-made or
-            print-on-demand; figures and collectibles should come from an
-            authorized wholesaler or rights-cleared manufacturer; prints can use
-            a print shop or print-on-demand. These are suggestions, not existing
-            supplier agreements.
-          </p>
-          <form
-            onSubmit={(event) => void createSource(event)}
-            className="space-y-3"
-          >
-            <label className="block space-y-1 text-xs">
-              <span>Supplier</span>
-              <select
-                required
-                value={sourceForm.supplierId}
-                onChange={(event) =>
-                  setSourceForm((current) => ({
-                    ...current,
-
-                    supplierId: event.target.value,
-                  }))
-                }
-                className={inputClass}
-              >
-                <option value="">Select a supplier</option>
-                {suppliers.filter((supplier) => !supplier.is_synthetic).map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.supplier_code} — {supplier.legal_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1 text-xs">
-              <span>Product</span>
-              <select
-                required
-                value={sourceForm.productId}
-                onChange={(event) =>
-                  setSourceForm((current) => ({
-                    ...current,
-
-                    productId: event.target.value,
-                  }))
-                }
-                className={inputClass}
-              >
-                <option value="">Select a catalog product</option>
-                {PRODUCTS.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {product.name} · {product.series}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-xs">
-                <span>Sourcing method</span>
-                <select
-                  value={sourceForm.sourcingMethod}
-                  onChange={(event) =>
-                    setSourceForm((current) => ({
-                      ...current,
-
-                      sourcingMethod: event.target.value as SourcingMethod,
-                    }))
-                  }
-                  className={inputClass}
-                >
-                  {SOURCING_METHODS.map((method) => (
-                    <option key={method.value} value={method.value}>
-                      {method.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Supplier SKU (optional)</span>
-                <input
-                  value={sourceForm.supplierSku}
-                  onChange={(event) =>
-                    setSourceForm((current) => ({
-                      ...current,
-
-                      supplierSku: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={80}
-                />
-              </label>
-              <label className="space-y-1 text-xs sm:col-span-2">
-                <span>IP / manufacturing authorization reference</span>
-                <input
-                  required
-                  value={sourceForm.authorizationReference}
-                  onChange={(event) =>
-                    setSourceForm((current) => ({
-                      ...current,
-
-                      authorizationReference: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                  maxLength={240}
-                  placeholder="Internal reference to reviewed licensing/authorization evidence"
-                />
-                <span className="block text-[0.65rem] leading-4 text-black/50">
-                  Store the document securely elsewhere; enter its reference
-                  here. The source cannot be approved without it.
-                </span>
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Quoted unit cost PHP (optional)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={sourceForm.unitCost}
-                  onChange={(event) =>
-                    setSourceForm((current) => ({
-                      ...current,
-
-                      unitCost: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Minimum order quantity</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={sourceForm.minimumOrderQuantity}
-                  onChange={(event) =>
-                    setSourceForm((current) => ({
-                      ...current,
-
-                      minimumOrderQuantity: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>Source lead time (days)</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={sourceForm.leadTimeDays}
-                  onChange={(event) =>
-                    setSourceForm((current) => ({
-                      ...current,
-
-                      leadTimeDays: event.target.value,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </label>
-            </div>
-            <button
-              type="submit"
-              disabled={busy || suppliers.length === 0}
-              className={buttonClass}
+          <article className={panelClass}>
+            <h3 className="font-display text-xl font-black uppercase">
+              Register a supplier
+            </h3>
+            <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
+              New vendors start pending. Verify contact details and commercial
+              terms before activating them.
+            </p>
+            <form
+              onSubmit={(event) => void createSupplier(event)}
+              className="space-y-3"
             >
-              Save source for review
-            </button>
-          </form>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs">
+                  <span>Supplier code</span>
+                  <input
+                    required
+                    value={supplierForm.supplierCode}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
 
-          <div className="mt-5 space-y-2 border-t border-black/10 pt-4">
-            <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
-              Product-source assignments ({sources.length})
-            </h4>
-            {sources.map((source) => {
-              const product = PRODUCTS.find(
-                (item) => item.id === source.product_id,
-              )
+                        supplierCode: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={32}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Legal / trading name</span>
+                  <input
+                    required
+                    value={supplierForm.legalName}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
 
-              const supplier = suppliersById.get(source.supplier_id)
+                        legalName: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={160}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Country</span>
+                  <input
+                    required
+                    value={supplierForm.country}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
 
-              return (
+                        country: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={80}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Lead time (days)</span>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    step="1"
+                    value={supplierForm.leadTimeDays}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
+
+                        leadTimeDays: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Contact name</span>
+                  <input
+                    value={supplierForm.contactName}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
+
+                        contactName: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={120}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Contact email</span>
+                  <input
+                    type="email"
+                    value={supplierForm.contactEmail}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
+
+                        contactEmail: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={254}
+                  />
+                </label>
+                <label className="space-y-1 text-xs sm:col-span-2">
+                  <span>Contact phone</span>
+                  <input
+                    type="tel"
+                    value={supplierForm.contactPhone}
+                    onChange={(event) =>
+                      setSupplierForm((current) => ({
+                        ...current,
+
+                        contactPhone: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={40}
+                  />
+                </label>
+              </div>
+              <button type="submit" disabled={busy} className={buttonClass}>
+                Save supplier
+              </button>
+            </form>
+
+            <div className="mt-5 space-y-2 border-t border-black/10 pt-4">
+              <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
+                Registered suppliers ({realSuppliers.length})
+              </h4>
+              {realSuppliers.map((supplier) => (
                 <div
-                  key={source.id}
+                  key={supplier.id}
                   className="flex flex-col gap-2 border-b border-black/10 py-3 sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="font-display font-bold">
-                      {product?.name ?? `Product #${source.product_id}`}
+                      {supplier.legal_name}
                     </p>
                     <p className="font-mono text-[0.65rem] text-black/50">
-                      {supplier?.supplier_code ?? "Unknown supplier"} ·{" "}
-                      {labelSourcingMethod(source.sourcing_method)}
-                      {source.quoted_unit_cost_php !== null
-                        ? ` · ${formatCurrency(source.quoted_unit_cost_php)}`
+                      {supplier.supplier_code} · {supplier.country} ·{" "}
+                      {supplier.lead_time_days}d lead
+                      {supplier.contact_email
+                        ? ` · ${supplier.contact_email}`
                         : ""}
-                      {source.authorization_reference
-                        ? " · authorization referenced"
-                        : " · authorization missing"}
                     </p>
                   </div>
                   <span className="font-mono text-[0.6rem] uppercase">
-                    {source.source_status.replace(/_/g, " ")}
+                    {supplier.verification_status.replace(/_/g, " ")}
                   </span>
-                  {source.source_status !== "approved" && (
-                    <button
-                      type="button"
-                      disabled={
-                        busy ||
-                        !supplier ||
-                        supplier.verification_status !== "active" ||
-                        !source.authorization_reference?.trim()
-                      }
-                      onClick={() =>
-                        void updateSourceStatus(source, "approved")
-                      }
-                      className={buttonClass}
-                    >
-                      {source.source_status === "inactive"
-                        ? "Reactivate source"
-                        : "Approve source"}
-                    </button>
-                  )}
-                  {source.source_status !== "inactive" && (
+                  {supplier.verification_status !== "active" && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() =>
-                        void updateSourceStatus(source, "inactive")
+                        void updateSupplierStatus(supplier, "active")
+                      }
+                      className={buttonClass}
+                    >
+                      {supplier.verification_status === "inactive"
+                        ? "Reactivate after review"
+                        : "Mark verified"}
+                    </button>
+                  )}
+                  {supplier.verification_status === "active" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void updateSupplierStatus(supplier, "inactive")
                       }
                       className={buttonClass}
                     >
@@ -1927,16 +1916,276 @@ export default function SupplierProcurement({
                     </button>
                   )}
                 </div>
-              )
-            })}
-            {!sources.length && !loading && (
-              <p className="py-2 text-xs text-black/55">
-                Products remain unsourced until a real supplier is entered and
-                verified.
-              </p>
-            )}
-          </div>
-        </article>
+              ))}
+              {!realSuppliers.length && !loading && (
+                <p className="py-2 text-xs text-black/55">
+                  No operational suppliers are registered.
+                </p>
+              )}
+            </div>
+          </article>
+        )}
+
+        {reportingScope !== "synthetic" && (
+          <article className={panelClass}>
+            <h3 className="font-display text-xl font-black uppercase">
+              Assign a product source
+            </h3>
+            <p className="mb-4 mt-1 text-xs leading-5 text-black/55">
+              Set sourcing method per product. Assignments require verification
+              before they can be used for procurement.
+            </p>
+            <p className="mb-4 border-l-2 border-black/25 pl-3 text-xs leading-5 text-black/60">
+              Mixed-model starting guide: apparel can be custom-made or
+              print-on-demand; figures and collectibles should come from an
+              authorized wholesaler or rights-cleared manufacturer; prints can
+              use a print shop or print-on-demand. These are suggestions, not
+              existing supplier agreements.
+            </p>
+            <form
+              onSubmit={(event) => void createSource(event)}
+              className="space-y-3"
+            >
+              <label className="block space-y-1 text-xs">
+                <span>Supplier</span>
+                <select
+                  required
+                  value={sourceForm.supplierId}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      supplierId: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                >
+                  <option value="">Select a supplier</option>
+                  {suppliers
+                    .filter((supplier) => !supplier.is_synthetic)
+                    .map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.supplier_code} — {supplier.legal_name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span>Product</span>
+                <select
+                  required
+                  value={sourceForm.productId}
+                  onChange={(event) =>
+                    setSourceForm((current) => ({
+                      ...current,
+
+                      productId: event.target.value,
+                    }))
+                  }
+                  className={inputClass}
+                >
+                  <option value="">Select a catalog product</option>
+                  {PRODUCTS.map((product) => (
+                    <option key={product.id} value={product.id}>
+                      {product.name} · {product.series}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs">
+                  <span>Sourcing method</span>
+                  <select
+                    value={sourceForm.sourcingMethod}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({
+                        ...current,
+
+                        sourcingMethod: event.target.value as SourcingMethod,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    {SOURCING_METHODS.map((method) => (
+                      <option key={method.value} value={method.value}>
+                        {method.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Supplier SKU (optional)</span>
+                  <input
+                    value={sourceForm.supplierSku}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({
+                        ...current,
+
+                        supplierSku: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={80}
+                  />
+                </label>
+                <label className="space-y-1 text-xs sm:col-span-2">
+                  <span>IP / manufacturing authorization reference</span>
+                  <input
+                    required
+                    value={sourceForm.authorizationReference}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({
+                        ...current,
+
+                        authorizationReference: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    maxLength={240}
+                    placeholder="Internal reference to reviewed licensing/authorization evidence"
+                  />
+                  <span className="block text-[0.65rem] leading-4 text-black/50">
+                    Store the document securely elsewhere; enter its reference
+                    here. The source cannot be approved without it.
+                  </span>
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Quoted unit cost PHP (optional)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={sourceForm.unitCost}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({
+                        ...current,
+
+                        unitCost: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Minimum order quantity</span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={sourceForm.minimumOrderQuantity}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({
+                        ...current,
+
+                        minimumOrderQuantity: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span>Source lead time (days)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={sourceForm.leadTimeDays}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({
+                        ...current,
+
+                        leadTimeDays: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={busy || suppliers.length === 0}
+                className={buttonClass}
+              >
+                Save source for review
+              </button>
+            </form>
+
+            <div className="mt-5 space-y-2 border-t border-black/10 pt-4">
+              <h4 className="font-mono text-[0.65rem] uppercase tracking-wider text-black/55">
+                Product-source assignments ({sources.length})
+              </h4>
+              {sources.map((source) => {
+                const product = PRODUCTS.find(
+                  (item) => item.id === source.product_id,
+                )
+
+                const supplier = suppliersById.get(source.supplier_id)
+
+                return (
+                  <div
+                    key={source.id}
+                    className="flex flex-col gap-2 border-b border-black/10 py-3 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display font-bold">
+                        {product?.name ?? `Product #${source.product_id}`}
+                      </p>
+                      <p className="font-mono text-[0.65rem] text-black/50">
+                        {supplier?.supplier_code ?? "Unknown supplier"} ·{" "}
+                        {labelSourcingMethod(source.sourcing_method)}
+                        {source.quoted_unit_cost_php !== null
+                          ? ` · ${formatCurrency(source.quoted_unit_cost_php)}`
+                          : ""}
+                        {source.authorization_reference
+                          ? " · authorization referenced"
+                          : " · authorization missing"}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[0.6rem] uppercase">
+                      {source.source_status.replace(/_/g, " ")}
+                    </span>
+                    {source.source_status !== "approved" && (
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          !supplier ||
+                          supplier.verification_status !== "active" ||
+                          !source.authorization_reference?.trim()
+                        }
+                        onClick={() =>
+                          void updateSourceStatus(source, "approved")
+                        }
+                        className={buttonClass}
+                      >
+                        {source.source_status === "inactive"
+                          ? "Reactivate source"
+                          : "Approve source"}
+                      </button>
+                    )}
+                    {source.source_status !== "inactive" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void updateSourceStatus(source, "inactive")
+                        }
+                        className={buttonClass}
+                      >
+                        Deactivate
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              {!sources.length && !loading && (
+                <p className="py-2 text-xs text-black/55">
+                  Products remain unsourced until a real supplier is entered and
+                  verified.
+                </p>
+              )}
+            </div>
+          </article>
         )}
       </div>
 
@@ -1961,29 +2210,35 @@ export default function SupplierProcurement({
         {supplierPerformance.length ? (
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {[...supplierPerformance]
+
               .sort(
                 (left, right) =>
                   right.receivedUnits - left.receivedUnits ||
                   right.orderCount - left.orderCount,
               )
+
               .map((performance) => {
                 const supplier = suppliersById.get(performance.supplierId)
+
                 if (!supplier) return null
+
                 const receivedShare =
                   performance.orderedUnits > 0
                     ? Math.min(
                         100,
-                        (performance.receivedUnits /
-                          performance.orderedUnits) *
+
+                        (performance.receivedUnits / performance.orderedUnits) *
                           100,
                       )
                     : 0
+
                 const onTimeShare =
                   performance.datedDeliveryCount > 0
                     ? (performance.onTimeOrders /
                         performance.datedDeliveryCount) *
                       100
                     : null
+
                 return (
                   <div
                     key={performance.supplierId}
@@ -2064,6 +2319,7 @@ export default function SupplierProcurement({
 
                   unitCost:
                     sources
+
                       .find((source) => source.id === event.target.value)
 
                       ?.quoted_unit_cost_php?.toString() ?? "",
@@ -2084,7 +2340,8 @@ export default function SupplierProcurement({
                       : reportingScope === "real"
                         ? !source.is_synthetic
                         : !source.is_synthetic ||
-                          source.simulation_batch_id === activeSimulationBatchId) &&
+                          source.simulation_batch_id ===
+                            activeSimulationBatchId) &&
                     suppliersById.get(source.supplier_id)
                       ?.verification_status === "active",
                 )
@@ -2273,8 +2530,7 @@ export default function SupplierProcurement({
                             order.simulation_batch_id ===
                               activeSimulationBatchId &&
                             simulationBatches.some(
-                              (batch) =>
-                                batch.id === order.simulation_batch_id,
+                              (batch) => batch.id === order.simulation_batch_id,
                             ))) ? (
                           <form
                             onSubmit={(event) =>

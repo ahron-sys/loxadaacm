@@ -103,6 +103,16 @@ export const SERIES_LIST = ANIME_SERIES
 
 export const SERIES_STORIES = ANIME_SERIES_STORIES
 
+export function getFeaturedProducts(
+  products: readonly Product[] = PRODUCTS,
+): Product[] {
+  return SERIES_LIST.map((series) =>
+    products.find((product) => product.seriesSlug === series.slug),
+  )
+    .filter((product): product is Product => product !== undefined)
+    .slice(0, 8)
+}
+
 export const CATEGORIES: Category[] = [
   "All",
 

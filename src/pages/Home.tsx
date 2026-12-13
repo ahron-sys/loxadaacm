@@ -5,9 +5,11 @@ import { Link } from "react-router"
 import ImageWithFallback from "../components/ImageWithFallback"
 
 import {
+  CATEGORIES,
   PRODUCTS,
   SERIES_LIST,
   getDefaultProductOption,
+  getFeaturedProducts,
   hasAvailableStock,
 } from "../data/products"
 
@@ -18,21 +20,6 @@ import { useCurrency } from "../store/currency"
 import { useToast } from "../store/toast"
 
 import { useWishlist } from "../store/wishlist"
-
-const FEATURED_PRODUCTS = SERIES_LIST.map((series) =>
-  PRODUCTS.find((product) => product.seriesSlug === series.slug),
-)
-  .filter((product) => product !== undefined)
-  .slice(0, 8)
-
-const CATEGORIES = [
-  "All",
-  "Hoodies",
-  "T-Shirts",
-  "Figurines",
-  "Collectibles",
-  "Home & Print",
-]
 
 function ProductCard({ product }: { product: typeof PRODUCTS[number] }) {
   const { addItem } = useCart()
@@ -122,10 +109,11 @@ function ProductCard({ product }: { product: typeof PRODUCTS[number] }) {
 
 export default function Home() {
   const [activeCategory, setActiveCategory] = useState("All")
+  const featuredProducts = getFeaturedProducts()
 
   const products =
     activeCategory === "All"
-      ? FEATURED_PRODUCTS
+      ? featuredProducts
       : PRODUCTS.filter((product) => product.category === activeCategory).slice(
           0,
           8,
