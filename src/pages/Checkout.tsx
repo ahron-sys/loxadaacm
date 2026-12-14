@@ -81,22 +81,6 @@ interface PendingOrderResult {
   total: number
 }
 
-interface PaymentSessionResult {
-  checkoutUrl: string
-}
-
-function readPaymentSession(value: unknown): PaymentSessionResult {
-  if (
-    !isRecord(value) ||
-    typeof value.checkout_url !== "string" ||
-    !/^https:\/\//.test(value.checkout_url)
-  ) {
-    throw new Error("The payment provider returned an invalid checkout URL.")
-  }
-
-  return { checkoutUrl: value.checkout_url }
-}
-
 function readPendingOrder(value: unknown): PendingOrderResult {
   const row = Array.isArray(value) ? value[0] : value
   if (!isRecord(row)) {
@@ -340,17 +324,15 @@ export default function Checkout() {
 
       const savedOrder = readPendingOrder(data)
       if (paymentMethod === "gcash") {
-        const { data: sessionData, error: sessionError } =
-          await getSupabaseClient().functions.invoke("create-payment-session", {
+        const { error: paymentError } =
+          await getSupabaseClient().functions.invoke("demo-payment", {
             body: { order_id: savedOrder.orderId },
           })
-        if (sessionError) throw sessionError
-
-        const session = readPaymentSession(sessionData)
-        removeStorage(CHECKOUT_DRAFT_KEY)
-        clear()
-        window.location.assign(session.checkoutUrl)
-        return
+        if (paymentError) {
+          throw new Error(
+            "Your order was saved but the payment did not go through. Press Pay again to retry.",
+          )
+        }
       }
 
       setConfirmedOrder({
@@ -776,7 +758,7 @@ export default function Checkout() {
                     shipping.country === "Philippines"
                       ? "2–4 business days"
                       : "2–5 business days",
-                  cost: format(16),
+                  cost: format(300),
                 },
               ].map((method) => (
                 <label
@@ -855,7 +837,7 @@ export default function Checkout() {
           Payment
         </h1>
         <p className="font-mono text-xs leading-5 text-gray-500 mb-8">
-          GCash payments are processed by the secure payment provider. Cash on
+          GCash is in test mode, so no real money is charged. Cash on
           delivery is recorded and collected when the parcel arrives.
         </p>
 
@@ -866,7 +848,7 @@ export default function Checkout() {
           >
             <div className="grid grid-cols-2 border border-[#d0cfc8]">
               {([
-                { id: "gcash", label: "GCash", detail: "Secure checkout" },
+                { id: "gcash", label: "GCash", detail: "Test mode" },
                 { id: "cod", label: "COD", detail: "On delivery" },
               ] as PaymentMethodOption[]).map((method) => (
                 <button
@@ -901,12 +883,11 @@ export default function Checkout() {
             {paymentMethod === "gcash" && (
               <div className="animate-fade-up border border-[#d0cfc8] p-5">
                 <p className="font-display text-lg font-bold uppercase">
-                  Secure GCash checkout
+                  GCash test payment
                 </p>
                 <p className="mt-4 font-mono text-xs leading-5 text-gray-500">
-                  You will be redirected to the payment provider after the order
-                  is created. Payment is confirmed only after a verified webhook
-                  is received.
+                  This is a simulated payment. No GCash account is needed and no money
+                  is charged.
                 </p>
               </div>
             )}
@@ -1022,8 +1003,8 @@ export default function Checkout() {
             Review your order.
           </h1>
           <p className="mt-3 max-w-xl text-sm leading-6 text-gray-500">
-            Confirm to save the order. GCash orders continue to the secure
-            payment provider; COD orders remain pending until collection.
+            Confirm to save the order. GCash orders are paid in test mode; COD
+            orders remain pending until collection.
           </p>
         </div>
         <div className="grid gap-5 md:grid-cols-2">
@@ -1059,11 +1040,11 @@ export default function Checkout() {
                   Payment & delivery
                 </p>
                 <p className="mt-3 font-display text-lg font-bold uppercase">
-                  {paymentMethod === "gcash" ? "GCash QR" : "Cash on delivery"}
+                  {paymentMethod === "gcash" ? "GCash (test)" : "Cash on delivery"}
                 </p>
                 <p className="mt-1 font-mono text-xs leading-5 text-gray-500">
                   {paymentMethod === "gcash"
-                    ? "Payment status: pending · provider verification required"
+                    ? "Test payment · no real money is charged"
                     : "Payment due on delivery"}
                   <br />
                   {deliveryMethod === "express" ? "Express" : "Standard"}{" "}
@@ -1132,7 +1113,7 @@ export default function Checkout() {
               {processingOrder
                 ? "Processing..."
                 : paymentMethod === "gcash"
-                  ? "Continue to secure payment"
+                  ? `Pay ${format(total)} with GCash`
                   : "Confirm COD order"}
             </button>
           </div>
@@ -1157,25 +1138,28 @@ export default function Checkout() {
         </svg>
       </div>
       <p className="font-mono text-xs tracking-[0.3em] text-gray-400 mb-2">
-        ORDER RECORDED · PAYMENT PENDING
+        {(confirmedOrder?.method ?? paymentMethod) === "gcash"
+          ? "PAYMENT SUCCESSFUL · TEST MODE"
+          : "ORDER RECORDED · PAYMENT PENDING"}
       </p>
       <h1 className="font-display font-black uppercase text-5xl leading-none mb-3">
-        Thank You.
+        {(confirmedOrder?.method ?? paymentMethod) === "gcash" ? "Payment Successful" : "Thank You."}
       </h1>
       <p className="mb-3 font-mono text-xs text-gray-500">
-        Your COD order was recorded. Payment is collected when the parcel is
-        delivered and no shipment is scheduled until the order is confirmed.
+        {(confirmedOrder?.method ?? paymentMethod) === "gcash"
+          ? "Your order is paid and confirmed. This was a test payment, so no money was charged."
+          : "Your COD order was recorded. Payment is collected when the parcel is delivered and no shipment is scheduled until the order is confirmed."}
       </p>
       <p className="text-gray-500 mb-2">
         Order{" "}
         <span className="font-mono font-bold text-black">
           {confirmedOrder?.orderNumber}
         </span>{" "}
-        was saved as pending.
+        {(confirmedOrder?.method ?? paymentMethod) === "gcash" ? "is confirmed." : "was saved as pending."}
       </p>
       <p className="text-gray-500 mb-8">
-        No shipment or delivery booking was created for this pending order.
-        Delivery estimates are provided by the fulfillment policy.
+        No shipment has been booked yet. Delivery estimates are provided by
+        the fulfillment policy.
       </p>
       <div className="border border-[#d0cfc8] p-6 text-left mb-8">
         <div className="grid grid-cols-2 gap-4 font-mono text-xs">
@@ -1209,10 +1193,9 @@ export default function Checkout() {
               {deliveryEstimate}
             </p>
             <p className="mt-1 text-gray-500">
-              Payment status: pending ·{" "}
               {(confirmedOrder?.method ?? paymentMethod) === "gcash"
-                ? "provider verification required"
-                : "due on delivery"}
+                ? "Payment status: paid (test)"
+                : "Payment status: pending · due on delivery"}
             </p>
             <p className="mt-1 text-gray-500">
               Internal reference: {confirmedOrder?.paymentReference}
